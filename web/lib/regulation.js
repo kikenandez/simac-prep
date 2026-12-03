@@ -29,6 +29,57 @@ export function detectDomains(product = {}) {
   return Object.keys(RX).filter((d) => RX[d].test(text));
 }
 
+/** Mots de la fiche qui ont déclenché l'indice (pour montrer à la personne sur quoi l'outil s'appuie). */
+export function detectHints(product = {}) {
+  const text = fold(TEXT_KEYS.map((k) => product[k] || '').join('\n'));
+  const hints = [];
+  for (const d of Object.keys(RX)) {
+    const m = RX[d].exec(text); if (!m) continue;
+    // le mot entier (« financ » → « financement »)
+    hints.push({ domain: d, word: m[1] + (text.slice(m.index + m[1].length).match(/^[a-z0-9]*/)?.[0] || '') });
+  }
+  return hints;
+}
+
+// Réponse libre à la question « Réglementation » (dialogue guidé) → case à cocher. FR / EN / ES, sans accents.
+// « pas de déclaration », « non réglementé », « no regulation », « no está regulado »… = Non ; « je ne sais pas » = Je ne sais pas ;
+// « oui, il faut une licence » = Oui ; « pas encore », « en cours » = documents pas encore en main.
+const NEG_OBJ = '(declaration|reglementation|autorisation|licence|agrement|diplome|permis|certification|norme|obligation|contrainte|exigence|demarche)s?';
+const REQ = '( (requise?s?|necessaires?|obligatoires?|exigee?s?|particuliere?s?|speciale?s?))?';
+const ANSWER_RX = {
+  unknown: /(je ne sais pas|je sais pas|sais pas|aucune idee|pas sure?( que| de|$)|je dois verifier|i don t know|dont know|do not know|not sure|no idea|unsure|(^| )no (lo )?se( si| bien|$)|ni idea|no estoy segur|hay que verificar)/,
+  pending: /(pas encore|en cours|bientot|not yet|in progress|pending|applied for|todavia no|aun no|en tramite|en proceso)/,
+  // l'ordre compte : les tournures longues d'abord, pour qu'elles soient retirées entières avant de chercher le positif
+  no: new RegExp([
+    `(pas|aucune?|sans|ni) (de |d )?${NEG_OBJ}${REQ}`, 'rien n est (exige|requis|obligatoire|necessaire|demande)', 'rien a declarer', 'rien de (special|particulier)',
+    '(non|pas|n est pas|ne sont pas|ne suis pas|ne releve pas d une activite) (reglementee?|soumise?|encadree?|concernee?)', 'activite (libre|non reglementee)',
+    'pas (besoin|necessaire|obligatoire|requise?|exige)',
+    'not regulated', 'unregulated', 'non.?regulated', 'no (regulations?|licen[cs]es?|permits?|declarations?|certifications?|authori[sz]ations?|requirements?|registrations?)( (needed|required))?', 'not (required|needed|subject to)', 'no need', 'nothing (required|needed|to declare|special)',
+    'no (esta|es|son|estan|estamos) regulad[oa]s?', 'no regulad[oa]', 'sin (regulacion|licencias?|permisos?|registros?|declaracion|requisitos?)', 'ningun (permiso|registro|requisito|tramite)', 'ninguna (licencia|declaracion|autorizacion|regulacion|norma)',
+    'no (se )?(requiere|necesita|exige|pide|aplica)', 'no hace falta', 'no hay (regulacion|requisitos?|normas?|nada)',
+    '^\\s*(non|no|nope|aucune?|rien|nada|ningun[oa]?|none|nothing|n\\/?a)\\b',
+  ].join('|')),
+  yes: /(^\s*(oui|yes|si|yep)\b|il faut|obligatoire|exigee?|requise?|soumise? a|reglementee? par|agrement|habilitation|licence (de|d)|carte professionnelle|declaration (en|a|aupres|obligatoire)|required|requires|must have|subject to|regulated by|licen[cs]e (to|from)|requiere|obligatori|se necesita|hace falta|sujeto a|regulad[oa] por|registro (sanitario|ante|en)|licencia de|habilitacion)/,
+};
+
+/**
+ * Lit une réponse libre sur la réglementation et dit quelle case cocher.
+ * → { sector: 'no' | 'yes' | 'unknown', docs?: 'no' } ou null si la réponse ne permet pas de trancher.
+ * Le négatif est lu avant le positif : « pas obligatoire » ou « no requiere licencia » ne cochent pas « Oui ».
+ */
+export function readRegulationAnswer(text, { sector: current = '' } = {}) {
+  const s = fold(text).replace(/[«»"“”.!?;:()]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  if (ANSWER_RX.unknown.test(s)) return { sector: 'unknown' };
+  if (ANSWER_RX.pending.test(s)) return current === 'yes' || ANSWER_RX.yes.test(s) ? { sector: 'yes', docs: 'no' } : null;
+  const no = ANSWER_RX.no.test(s);
+  // le positif se lit sur le texte sans ses tournures négatives (« pas obligatoire », « not required »…)
+  const yes = ANSWER_RX.yes.test(s.replace(new RegExp(ANSWER_RX.no.source, 'g'), ' '));
+  if (no && !yes) return { sector: 'no' };
+  if (yes && !no) return { sector: 'yes' };
+  return null;
+}
+
 // Mots de recherche dans la langue du pays.
 const WORDS = {
   fr: 'réglementation activité autorisation obligatoire',
@@ -68,29 +119,42 @@ export function regulationLinks(product, opts = {}) {
   return [...(LAW_PORTALS[opts.code] || []), web];
 }
 
+/** Exigences appuyées par une source réellement trouvée (proposition après recherche, pays affiché). */
+export function sourcedRequirements(proposal) {
+  if (!proposal || proposal.regulated !== 'yes') return [];
+  return (proposal.requirements || []).filter((r) => r?.item && /^https?:\/\//.test(String(r.source || '')));
+}
+
 /**
  * État de la réglementation pour la maturité, à partir de deux questions posées à la personne :
  *  sector : « Savez-vous si votre activité est réglementée ? » → 'yes' | 'no' | 'unknown' | '' (pas répondu)
  *  docs   : « Avez-vous déjà les documents / certifications exigés ? » (si sector = 'yes') → 'yes' | 'no' | 'unsure' | ''
- * detected = indice dans la fiche OU avis de l'IA ; searched = recherche web faite avec résultats.
+ * detected = indice dans la fiche (mots) OU avis de l'IA : une SUPPOSITION, jamais un motif de plafond à elle seule.
+ * proposal = proposition après recherche ; seules ses exigences avec une URL trouvée comptent comme preuve.
  *  - sector 'no' → la personne l'a vérifié : pas de plafond ;
  *  - sector 'yes' + docs 'yes' → prête : pas de plafond (une recherche peut confirmer) ;
- *  - sector 'yes' + docs 'no' / 'unsure' / '' → plafond 3 ;
- *  - 'unknown' ou pas répondu : si l'activité semble réglementée → plafond 3, ou 4 une fois la recherche faite ; sinon rien.
- * search : 'propose' (chercher et proposer : « je ne sais pas », pas répondu, ou documents manquants) | 'confirm' (documents déclarés) | ''.
+ *  - sector 'yes' + docs 'no' / 'unsure' / '' → plafond 3 (c'est la réponse de la personne qui fonde le plafond) ;
+ *  - 'unknown' ou pas répondu :
+ *      · la recherche cite au moins un texte (URL) qui exige quelque chose → 'sourced', plafond 4, sources affichées ;
+ *      · simple indice (mots, avis de l'IA) sans source → 'suspected' : pas de plafond, on montre l'indice et on cherche ;
+ *      · rien → 'none'.
+ * search : 'propose' (chercher et proposer) | 'confirm' (documents déclarés) | ''.
  */
-export function regulationStatus(product = {}, { aiRegulated = false, searched = false, answers = {} } = {}) {
+export function regulationStatus(product = {}, { aiRegulated = false, searched = false, answers = {}, proposal = null } = {}) {
   const domains = detectDomains(product);
+  const hints = detectHints(product);
   const detected = Boolean(aiRegulated) || domains.length > 0;
   const sector = ['yes', 'no', 'unknown'].includes(answers.sector) ? answers.sector : '';
   const docs = sector === 'yes' && ['yes', 'no', 'unsure'].includes(answers.docs) ? answers.docs : '';
+  const sources = sourcedRequirements(proposal);
   let status, cap = null;
   if (sector === 'no') status = 'declared_no';
   else if (sector === 'yes') { status = docs === 'yes' ? 'ready' : 'not_ready'; cap = docs === 'yes' ? null : 3; }
-  else if (detected) { status = searched ? 'searched' : 'missing'; cap = searched ? 4 : 3; }
+  else if (sources.length) { status = 'sourced'; cap = 4; }
+  else if (detected) status = 'suspected';
   else status = 'none';
   const search = status === 'ready' ? 'confirm' : (sector === 'unknown' || (sector === '' && detected) || (sector === 'yes' && docs !== 'yes')) ? 'propose' : '';
-  return { detected, regulated: detected || sector === 'yes', domains, sector, docs, searched: Boolean(searched), status, cap, search };
+  return { detected, aiRegulated: Boolean(aiRegulated), regulated: sources.length > 0 || sector === 'yes', domains, hints, sources, sector, docs, searched: Boolean(searched), status, cap, search };
 }
 
 const VERDICT_BY_SCORE = { 1: 'travailler l’offre', 2: 'travailler l’offre', 3: 'prêt pour des réunions à blanc', 4: 'prêt pour la vente', 5: 'prêt pour la vente' };
@@ -98,12 +162,13 @@ const VERDICT_BY_SCORE = { 1: 'travailler l’offre', 2: 'travailler l’offre',
 /**
  * Applique le critère « réglementation » à une maturité renvoyée par l'IA (plafond selon regulationStatus).
  * Tant qu'un plafond s'applique, un manque « regulation » figure dans les manques (il devient bloquant à 3 ou moins).
- * gaps : { missing, searched, not_ready } → { why, fix } dans la langue de l'interface (fournis par l'appelant).
+ * Sans source ni réponse, pas de plafond : un simple indice ne retire rien et le manque « regulation » de l'IA est retiré.
+ * gaps : { sourced, not_ready } → { why, fix } dans la langue de l'interface (fournis par l'appelant).
  */
-export function applyRegulation(maturity, product, { aiRegulated, searched = false, answers = {}, gaps: texts = {} } = {}) {
+export function applyRegulation(maturity, product, { aiRegulated, searched = false, answers = {}, proposal = null, gaps: texts = {} } = {}) {
   if (!maturity) return maturity;
   const ai = maturity.regulation || {};
-  const st = regulationStatus(product, { aiRegulated: aiRegulated ?? ai.regulated === true, searched, answers });
+  const st = regulationStatus(product, { aiRegulated: aiRegulated ?? ai.regulated === true, searched, answers, proposal });
   const raw = Math.min(5, Math.max(1, Number(maturity.score) || 1));
   const score = st.cap ? Math.min(raw, st.cap) : raw;
   let gaps = (maturity.gaps || []).filter((g) => g?.field !== 'regulation' || st.cap);

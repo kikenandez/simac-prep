@@ -16,7 +16,7 @@ import { extractText, ACCEPT } from './lib/files.js';
 import { hasAccepted, accept, isEmail, isPending, resend, confirmEmail, getConsent } from './lib/consent.js';
 import { CONFIG } from './config.js';
 import { mountCountrySwitch, cityExample, getCountry, geoName, marketLabel } from './lib/countries.js';
-import { applyRegulation, regulationLinks, regulationQuery, regulationStatus, sanitizeProposal } from './lib/regulation.js';
+import { applyRegulation, regulationLinks, regulationQuery, regulationStatus, sanitizeProposal, readRegulationAnswer } from './lib/regulation.js';
 import { offerLabels, clientLabels, debriefLabels, labelField, labelFields, sourceKind, sourceName } from './lib/fields.js';
 import { marketDefaults, researchDefaults, mountMarket, mountClientResearch, renderEvidence, citations, clientFingerprint } from './lib/research-ui.js';
 import { t, lang, locale, initI18n } from './lib/i18n.js';
@@ -320,7 +320,7 @@ renderers.offer = () => {
   bindInputs($('#main'), O, 'offer');
   renderOfferBar();
   renderGaps({ el: $('#offer-gaps'), obj: S.product, keys: OFFER_KEY_ORDER, labels: FIELD_LABELS, chatCard: '#offer-chat', prefix: 'product' });
-  renderGuidedChat({ el: $('#offer-chat'), state: O, target: S.product, build: offerQuestionMessages, step: 'offer', onFilled: (key) => { O.reworked = [...new Set([...(O.reworked || []), key])]; O.maturity = null; S.market.comparison = null; invalidatePreparation(); } });
+  renderGuidedChat({ el: $('#offer-chat'), state: O, target: S.product, build: offerQuestionMessages, step: 'offer', onFilled: (key) => { O.reworked = [...new Set([...(O.reworked || []), key])]; O.maturity = null; S.market.comparison = null; invalidatePreparation(); }, onAnswer: regulationFromChat });
   // le pays a pu changer : le plafond suit les réponses du pays affiché
   if (O.maturityRaw) { O.maturity = withRegulation(O.maturityRaw); O.blockers = blockersFrom(O.maturity); }
   renderMaturity(); renderRegulation();
@@ -371,7 +371,7 @@ renderers.offer = () => {
     O.reworked = []; // … mais un bloquant répondu depuis ne compte plus comme manque
     persist(); if (S.step === 'offer') { renderers.offer(); $('#offer-maturity-out')?.scrollIntoView({ block: 'center' }); }
     // pas encore répondu mais activité probablement réglementée : chercher et proposer tout de suite
-    const R = regState(); if (R.status === 'missing' && !S.offer.regulationSearch?.proposal) proposeRegulation($('#regulation-search'));
+    const R = regState(); if (R.status === 'suspected' && !regProposal()) proposeRegulation($('#regulation-search'));
   });
 
   $('#next').onclick = () => go('client');
@@ -435,7 +435,7 @@ function renderGaps({ el, obj, keys, labels, chatCard, prefix, filled }) {
   if (prefix === 'client') $('#contacts')?.addEventListener('input', draw);
 }
 const CHAT_HINT = { offer: 7, client: 4 }; // pas de limite : au-delà, on signale seulement que l'offre n'est pas mûre
-function renderGuidedChat({ el, state, target, build, step, onFilled }) {
+function renderGuidedChat({ el, state, target, build, step, onFilled, onAnswer }) {
   if (!el) return;
   state.skipped ||= [];
   const hintAt = CHAT_HINT[step] || 6;
@@ -469,6 +469,7 @@ function renderGuidedChat({ el, state, target, build, step, onFilled }) {
   $('.chat-send', el)?.addEventListener('click', (e) => {
     const a = $('.chat-answer', el).value.trim(); if (!a) return;
     const f = state.pendingField; state.chat.push({ role: 'user', text: a }); state.pendingField = '';
+    onAnswer?.(f, a);
     ask(e.target, f, a);
   });
   $('.chat-skip', el)?.addEventListener('click', (e) => {
@@ -488,14 +489,26 @@ function regAnswers(code = getCountry()) {
   return (all[code] ||= { sector: '', docs: '' });
 }
 const regSearched = () => Boolean(S.offer.regulationSearch?.results?.length) && S.offer.regulationSearch.country === getCountry();
-const regState = () => regulationStatus(S.product, { aiRegulated: S.offer.maturityRaw?.regulation?.regulated === true, searched: regSearched(), answers: regAnswers() });
+// Proposition après recherche, pour le pays affiché : ses exigences sourcées (URL trouvée) sont les seules preuves qui plafonnent sans réponse.
+const regProposal = () => (S.offer.regulationSearch?.country === getCountry() ? S.offer.regulationSearch.proposal : null);
+const regState = () => regulationStatus(S.product, { aiRegulated: S.offer.maturityRaw?.regulation?.regulated === true, searched: regSearched(), answers: regAnswers(), proposal: regProposal() });
 function withRegulation(raw) {
   const country = marketLabel();
-  return applyRegulation({ ...raw }, S.product, { searched: regSearched(), answers: regAnswers(), gaps: {
-    missing: { why: t('Activité probablement réglementée : vendre sans connaître la règle expose à une interdiction ou une sanction, et le client posera la question.'), fix: t('Répondez aux questions « Réglementation » ou lancez la recherche ({country}).', { country }) },
-    searched: { why: t('Recherche faite, mais vous n’avez pas encore dit si l’activité est réglementée.'), fix: t('Lisez la proposition et répondez aux questions « Réglementation ».') },
+  return applyRegulation({ ...raw }, S.product, { searched: regSearched(), answers: regAnswers(), proposal: regProposal(), gaps: {
+    sourced: { why: t('La recherche cite des exigences pour cette activité ({country}) : vendre sans les connaître expose à une interdiction ou une sanction.', { country }), fix: t('Lisez les sources citées et répondez aux questions « Réglementation ».') },
     not_ready: { why: t('Activité réglementée sans les documents exigés : impossible de vendre en règle pour l’instant.'), fix: t('Obtenez les documents ou certifications exigés ({country}) avant de vendre.', { country }) },
   } });
+}
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return String(u || ''); } };
+/** Réponse libre à la question « Réglementation » du dialogue → coche la case correspondante (FR / EN / ES), pour le pays affiché. */
+function regulationFromChat(field, answer) {
+  if (field !== 'regulation') return;
+  const A = regAnswers(); const r = readRegulationAnswer(answer, { sector: A.sector });
+  if (!r) return;
+  A.sector = r.sector; A.docs = r.sector === 'yes' ? (r.docs || A.docs || '') : ''; A.from = String(answer).trim().slice(0, 160);
+  if (S.offer.maturityRaw) { S.offer.maturity = withRegulation(S.offer.maturityRaw); S.offer.blockers = blockersFrom(S.offer.maturity); }
+  persist();
+  if (r.sector === 'unknown' || A.docs === 'no') proposeRegulation(null);
 }
 function radios(name, value, options) {
   return `<div class="reg-q" role="radiogroup">${options.map(([v, label]) => `<label class="reg-opt"><input type="radio" name="${name}" value="${v}"${value === v ? ' checked' : ''}> ${label}</label>`).join(' ')}</div>`;
@@ -503,25 +516,28 @@ function radios(name, value, options) {
 function regulationBlock() {
   const R = regState(), A = regAnswers(), RS = S.offer.regulationSearch?.country === getCountry() ? S.offer.regulationSearch : null;
   const country = esc(marketLabel());
+  const hintWords = R.hints.map((h) => `« ${esc(h.word)} »`).join(', ');
+  const basis = [hintWords ? t('mots de la fiche : {words}', { words: hintWords }) : '', R.aiRegulated ? t('avis de l’IA') : ''].filter(Boolean).join(' ; ');
   const head = {
     none: t('Rien n’indique une activité réglementée ; répondez quand même.'),
-    missing: t('Activité probablement réglementée : maturité limitée à 3 / 5 tant que vous n’avez pas répondu.'),
-    searched: t('Recherche faite : maturité limitée à 4 / 5 tant que vous n’avez pas répondu.'),
+    suspected: t('Peut-être réglementée, mais sans aucun texte ni lien pour l’appuyer (indice : {basis}). Pas de limite de maturité sur une simple supposition : vérifiez avec la recherche ou les sources officielles, puis répondez.', { basis }),
+    sourced: t('La recherche cite {n} exigence(s) avec leur source (liens ci-dessous) : maturité limitée à 4 / 5 tant que vous n’avez pas répondu.', { n: R.sources.length }),
     declared_no: R.detected ? t('Déclarée non réglementée. La fiche ou l’IA suggèrent le contraire : vérifiez.') : t('Déclarée non réglementée.'),
-    not_ready: t('Sans les documents exigés, la maturité reste à 3 / 5 au plus.'),
+    not_ready: t('D’après votre réponse (activité réglementée, documents pas encore en main), la maturité reste à 3 / 5 au plus.'),
     ready: t('Documents déclarés : pas de limite. Une recherche peut le confirmer.'),
   }[R.status];
   const ai = S.offer.maturityRaw?.regulation; const aiText = ai ? [ai.domain, ai.requirements, ai.authority].filter((x) => String(x || '').trim()).map(esc).join(' — ') : '';
   const links = regulationLinks(S.product, regulationOpts()).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(' · ');
   const P = RS?.proposal;
   const proposal = P ? `<div class="reg-proposal"><b>${RS.results?.length ? t('Proposition (d’après la recherche, à vérifier) :') : t('Proposition de l’IA, sans recherche web (à vérifier) :')}</b> ${esc(P.summary)}
-      ${P.requirements.length ? `<ul class="plain">${P.requirements.map((r) => `<li>${esc(r.item)}${r.authority ? ` — ${esc(r.authority)}` : ''}${r.source ? ` · <a href="${esc(r.source)}" target="_blank" rel="noopener">${t('source')}</a>` : ''}</li>`).join('')}</ul>` : ''}
+      ${P.requirements.length ? `<ul class="plain">${P.requirements.map((r) => `<li>${esc(r.item)}${r.authority ? ` — ${esc(r.authority)}` : ''}${r.source ? ` · <a href="${esc(r.source)}" target="_blank" rel="noopener">${t('source')} (${esc(hostOf(r.source))})</a>` : ` · <i class="muted">${t('sans source : supposition à vérifier')}</i>`}</li>`).join('')}</ul>` : ''}
       ${P.field_value ? `<button class="btn ghost small" id="regulation-use">${t('Utiliser dans la fiche')}</button>` : ''}</div>` : '';
   const results = RS?.results?.length ? `<details><summary>${t('{n} résultat(s) de recherche', { n: RS.results.length })}</summary><ul class="plain">${RS.results.map((x) => `<li><a href="${esc(x.source)}" target="_blank" rel="noopener">${esc(x.title || x.source)}</a></li>`).join('')}</ul></details>` : '';
   return `<div class="card ${R.cap ? 'warn' : 'soft'}" id="regulation-card" data-status="${esc(R.status)}">
     <b>${t('Réglementation ({country})', { country })}</b> ${head}
     <p style="margin:8px 0 2px">${t('Savez-vous si votre produit ou service relève d’un secteur ou d’un marché réglementé ?')}</p>
     ${radios('reg-sector', A.sector, [['yes', t('Oui')], ['no', t('Non')], ['unknown', t('Je ne sais pas')]])}
+    ${A.from ? `<div class="note" data-role="reg-from">${t('Coché d’après votre réponse : « {answer} ». Corrigez si besoin.', { answer: esc(A.from) })}</div>` : ''}
     ${A.sector === 'yes' ? `<p style="margin:8px 0 2px">${t('Avez-vous déjà les documents ou certifications que ce secteur exige ?')}</p>
     ${radios('reg-docs', A.docs, [['yes', t('Oui, je les ai')], ['no', t('Non')], ['unsure', t('Pas sûr')]])}` : ''}
     ${aiText ? `<div class="note">${t('Avis de l’IA, à vérifier :')} ${aiText}</div>` : ''}
@@ -553,11 +569,11 @@ function renderRegulation() {
   el.innerHTML = regulationBlock();
   const A = regAnswers();
   $$('input[name="reg-sector"]', el).forEach((r) => { r.onchange = () => {
-    A.sector = r.value; if (r.value !== 'yes') A.docs = '';
+    A.sector = r.value; A.from = ''; if (r.value !== 'yes') A.docs = '';
     rerateRegulation(); if (r.value === 'unknown') proposeRegulation($('#regulation-search'));
   }; });
   $$('input[name="reg-docs"]', el).forEach((r) => { r.onchange = () => {
-    A.docs = r.value; rerateRegulation(); if (r.value === 'no') proposeRegulation($('#regulation-search'));
+    A.docs = r.value; A.from = ''; rerateRegulation(); if (r.value === 'no') proposeRegulation($('#regulation-search'));
   }; });
   const search = $('#regulation-search', el); if (search) search.onclick = (e) => proposeRegulation(e.target);
   const use = $('#regulation-use', el);
@@ -574,7 +590,7 @@ function renderMaturity() {
     </div>
     <div class="grid" style="margin-top:12px">
       <div><h3>${t('Points forts')}</h3><ul class="plain">${(M.strengths || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
-      <div><h3>${t('Ce qui bloque la vente')}</h3><ul class="plain">${(M.gaps || []).map((g) => `<li><b>${esc(labelField(g.field, FIELD_LABELS))}</b> — ${esc(g.why)} <i>→ ${esc(g.fix)}</i></li>`).join('')}</ul></div>
+      <div><h3>${t('Ce qui bloque la vente')}</h3><ul class="plain">${(M.gaps || []).map((g) => `<li><b>${esc(labelField(g.field, FIELD_LABELS))}</b> — ${esc(g.why)} <i>→ ${esc(g.fix)}</i>${g.field === 'regulation' && M.regulation?.sources?.length ? ` <span class="note" data-role="reg-sources">${t('Sources :')} ${M.regulation.sources.map((x) => `<a href="${esc(x.source)}" target="_blank" rel="noopener">${esc(hostOf(x.source))}</a>`).join(' · ')}</span>` : ''}</li>`).join('')}</ul></div>
     </div>
     <div class="card soft" style="margin-bottom:0"><b>${t('À faire avant le prochain rendez-vous :')}</b> ${esc(M.next_step)}</div>
     ${MATURITY_DISCLAIMER()}`;
