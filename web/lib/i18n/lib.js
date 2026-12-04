@@ -3,6 +3,7 @@ export default {
   // llm.js — fournisseurs (Réglages)
   'Groq (free tier)': { en: 'Groq (free tier)', es: 'Groq (nivel gratuito)' },
   'Google Gemini (free tier)': { en: 'Google Gemini (free tier)', es: 'Google Gemini (nivel gratuito)' },
+  'Mistral (offre payante, votre propre clé)': { en: 'Mistral (paid plan, your own key)', es: 'Mistral (plan de pago, tu propia clave)' },
   'Mistral (free "experiment" plan)': { en: 'Mistral (free "experiment" plan)', es: 'Mistral (plan gratuito "experiment")' },
   'OpenRouter (":free" models)': { en: 'OpenRouter (":free" models)', es: 'OpenRouter (modelos ":free")' },
   'Claude — Anthropic (payant, données non utilisées pour l’entraînement)': { en: 'Claude — Anthropic (paid, data not used for training)', es: 'Claude — Anthropic (de pago, datos no usados para entrenamiento)' },

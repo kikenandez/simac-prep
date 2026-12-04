@@ -1303,7 +1303,7 @@ renderers.settings = () => {
     $('#model-list').innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join('');
     $('#models-note').textContent = ids.length ? t('{n} modèle(s) : {list} — cliquez dans le champ Modèle pour choisir.', { n: ids.length, list: ids.slice(0, 8).join(', ') + (ids.length > 8 ? '…' : '') }) : t('Aucun modèle renvoyé.');
     const cur = $('#model').value.trim() || PROVIDERS[$('#provider').value]?.model;
-    if (ids.length && !ids.includes(cur)) { $('#model').value = ids.find((i) => /haiku|gpt-oss-120b|llama.*70b|gemini.*flash|mistral-small|:free/i.test(i)) || ids[0]; toast(t('Modèle « {missing} » absent : « {picked} » sélectionné. Enregistrez.', { missing: cur, picked: $('#model').value }), 5000); }
+    if (ids.length && !ids.includes(cur)) { $('#model').value = ids.find((i) => /haiku|gpt-oss-120b|llama.*70b|gemini.*flash|mistral-large|mistral-small|:free/i.test(i)) || ids[0]; toast(t('Modèle « {missing} » absent : « {picked} » sélectionné. Enregistrez.', { missing: cur, picked: $('#model').value }), 5000); }
   });
   $('#test').onclick = (e) => busy(e.target, async () => {
     saveSettings(read()); markDone();
