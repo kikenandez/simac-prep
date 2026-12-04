@@ -935,11 +935,11 @@ function renderSimac() {
   el.innerHTML = `
     <div class="card">
       <div class="simac-block"><div class="k">${t('Ouverture (20 premières secondes)')}</div>${ta('opening', M.opening)}</div>
-      <div class="simac-block"><div class="k">${t('Situation')}</div>${ta('situation', M.situation)}</div>
-      <div class="simac-block"><div class="k">${t('Idée')}</div>${ta('idea', M.idea)}</div>
-      <div class="simac-block"><div class="k">${t('Mécanisme — prix en dernier')}</div>${list('mechanism', M.mechanism)}</div>
-      <div class="simac-block"><div class="k">${contacts().length > 1 ? t('Avantages — chacun reformule un besoin, avec un « Pour X : … » par interlocuteur') : t('Avantages — chacun reformule un besoin')}</div>${list('advantages', M.advantages)}</div>
-      <div class="simac-block"><div class="k">${t('Conclusion — question, deux options, étape suivante')}</div>${ta('conclusion', M.conclusion)}</div>
+      <div class="simac-block" data-l="S"><div class="k">${t('Situation')}</div>${ta('situation', M.situation)}</div>
+      <div class="simac-block" data-l="I"><div class="k">${t('Idée')}</div>${ta('idea', M.idea)}</div>
+      <div class="simac-block" data-l="M"><div class="k">${t('Mécanisme — prix en dernier')}</div>${list('mechanism', M.mechanism)}</div>
+      <div class="simac-block" data-l="A"><div class="k">${contacts().length > 1 ? t('Avantages — chacun reformule un besoin, avec un « Pour X : … » par interlocuteur') : t('Avantages — chacun reformule un besoin')}</div>${list('advantages', M.advantages)}</div>
+      <div class="simac-block" data-l="C"><div class="k">${t('Conclusion — question, deux options, étape suivante')}</div>${ta('conclusion', M.conclusion)}</div>
     </div>
     <div class="card">
       <h2>${t('Objections probables')}</h2>

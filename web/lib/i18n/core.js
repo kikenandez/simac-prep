@@ -3,6 +3,62 @@
 const NT = { en: '(new tab)', es: '(nueva pestaña)' };
 export default {
   // ---- index.html : page d'accueil
+  // ---- accueil « la page fait son SIMAC » (déc. 2026)
+  'Accéder': { en: 'Open', es: 'Acceder' },
+  'Mécanisme': { en: 'Mechanism', es: 'Mecanismo' },
+  'Avantages': { en: 'Advantages', es: 'Ventajas' },
+  'Conclusion': { en: 'Conclusion', es: 'Conclusión' },
+  'Cette page suit l’ordre SIMAC. C’est celui de votre rendez-vous.': { en: 'This page follows the SIMAC order. It is the order of your meeting.', es: 'Esta página sigue el orden SIMAC. Es el de tu reunión.' },
+  'Mercredi, 10 h, vous vendez.': { en: 'Wednesday, 10 am. You’re selling.', es: 'El miércoles a las 10, vendes.' },
+  'Vous serez face à deux personnes. L’une signe, l’autre convainc. Savez-vous laquelle est laquelle ? Savez-vous ce que vous direz en premier ?': {
+    en: 'You’ll face two people. One signs, the other persuades. Do you know which is which? Do you know what you’ll say first?',
+    es: 'Tendrás a dos personas enfrente. Una firma, la otra convence. ¿Sabes cuál es cuál? ¿Sabes qué dirás primero?' },
+  'Mercredi, 10 h, visio, 30 minutes': { en: 'Wednesday, 10 am, video call, 30 minutes', es: 'Miércoles, 10 h, videollamada, 30 minutos' },
+  'Cabinet d’architectes, 22 personnes': { en: 'Architecture firm, 22 people', es: 'Estudio de arquitectura, 22 personas' },
+  ', associé fondateur,': { en: ', founding partner, ', es: ', socio fundador, ' },
+  ', communication,': { en: ', communications, ', es: ', comunicación, ' },
+  'signe': { en: 'signs', es: 'firma' },
+  'prescrit': { en: 'recommends', es: 'recomienda' },
+  'Argent 3, Confort 3': { en: 'Money 3, Comfort 3', es: 'Dinero 3, Comodidad 3' },
+  'Orgueil 3, Sympathie 2': { en: 'Pride 3, Sympathy 2', es: 'Orgullo 3, Simpatía 2' },
+  'Une demi-matinée chez vous, cinq minutes par personne, photos livrées en 5 jours.': { en: 'Half a morning at your office, five minutes per person, photos delivered in 5 days.', es: 'Media mañana en su oficina, cinco minutos por persona, fotos entregadas en 5 días.' },
+  'Le prix ? En dernier !': { en: 'The price? Last!', es: '¿El precio? ¡Al final!' },
+  'Tout le monde voudra sa photo sur le site.': { en: 'Everyone will want their photo on the site.', es: 'Todos querrán su foto en la web.' },
+  '« Mardi ou jeudi pour la prise de vue ? »': { en: '“Tuesday or Thursday for the shoot?”', es: '«¿Martes o jueves para la sesión?»' },
+  'Exemple fictif : une photographe rencontre un cabinet d’architectes.': { en: 'Fictional example: a photographer meets an architecture firm.', es: 'Ejemplo ficticio: una fotógrafa se reúne con un estudio de arquitectura.' },
+  'L’idée : ce soir, vingt minutes, une fiche.': { en: 'The idea: tonight, twenty minutes, one sheet.', es: 'La idea: esta noche, veinte minutos, una ficha.' },
+  'SIMAC Prep vous pose les questions d’un coach de vente et range vos réponses sur une fiche : votre offre, votre client, ce qui motive chaque personne, l’ordre dans lequel parler. Vous la relisez avant d’entrer.': {
+    en: 'SIMAC Prep asks you the questions a sales coach would ask and puts your answers on one sheet: your offer, your client, what drives each person, the order to speak in. You read it again before you walk in.',
+    es: 'SIMAC Prep te hace las preguntas de un coach de ventas y ordena tus respuestas en una ficha: tu oferta, tu cliente, lo que motiva a cada persona, el orden en que hablar. La relees antes de entrar.' },
+  'Cinq étapes, dans cet ordre.': { en: 'Five steps, in this order.', es: 'Cinco pasos, en este orden.' },
+  'Décrivez ce que vous vendez ou joignez votre plaquette. L’outil note la maturité de l’offre de 1 à 5. Si elle n’est pas prête, il vous le dit, et il dit quoi compléter.': {
+    en: 'Describe what you sell or attach your brochure. The tool rates how ready the offer is, from 1 to 5. If it isn’t ready, it tells you so, and tells you what to complete.',
+    es: 'Describe lo que vendes o adjunta tu folleto. La herramienta puntúa la madurez de la oferta de 1 a 5. Si no está lista, te lo dice, y te dice qué completar.' },
+  'Dites qui vous allez voir. La fiche sépare les faits sourcés des hypothèses et prépare vos questions de découverte.': {
+    en: 'Say who you are going to meet. The sheet separates sourced facts from assumptions and prepares your discovery questions.',
+    es: 'Di a quién vas a ver. La ficha separa los hechos con fuente de las hipótesis y prepara tus preguntas de descubrimiento.' },
+  'Pour chaque personne, jusqu’à trois, les motivations SONCAS notées de 1 à 3. Un seul message principal, calé sur qui décide.': {
+    en: 'For each person, up to three, the SONCAS motivations rated 1 to 3. One main message, built for the person who decides.',
+    es: 'Para cada persona, hasta tres, las motivaciones SONCAS puntuadas de 1 a 3. Un solo mensaje principal, pensado para quien decide.' },
+  'Le déroulé de votre rendez-vous, dans l’ordre que suit cette page : Situation, Idée, Mécanisme, Avantages, Conclusion. Objections préparées.': {
+    en: 'The script of your meeting, in the order this page follows: Situation, Idea, Mechanism, Advantages, Conclusion. Objections prepared.',
+    es: 'El guion de tu reunión, en el orden que sigue esta página: Situación, Idea, Mecanismo, Ventajas, Conclusión. Objeciones preparadas.' },
+  'Racontez le rendez-vous. L’outil rédige le mail de suivi autour de l’action convenue et garde la mémoire.': {
+    en: 'Tell how the meeting went. The tool writes the follow-up email around the agreed action and keeps the record.',
+    es: 'Cuenta cómo fue la reunión. La herramienta redacta el email de seguimiento en torno a la acción acordada y guarda la memoria.' },
+  'Le prix se dit à la fin du mécanisme. Le voici : l’outil est gratuit.': { en: 'The price comes at the end of the mechanism. Here it is: the tool is free.', es: 'El precio se dice al final del mecanismo. Aquí está: la herramienta es gratuita.' },
+  'Ce que vous y gagnez.': { en: 'What you gain.', es: 'Lo que ganas.' },
+  'Vous savez à qui parler en premier.': { en: 'You know who to speak to first.', es: 'Sabes a quién hablarle primero.' },
+  'Vous ne donnez plus le prix trop tôt.': { en: 'You stop giving the price too early.', es: 'Ya no das el precio demasiado pronto.' },
+  'Vous ne repartez plus sans une date.': { en: 'You stop leaving without a date.', es: 'Ya no te vas sin una fecha.' },
+  'Sans compte. Vos fiches restent dans votre navigateur. Les actions IA et recherche transmettent les informations nécessaires aux fournisseurs choisis. En français, en anglais, en espagnol.': {
+    en: 'No account. Your sheets stay in your browser. AI and research actions send the information they need to the providers you choose. In French, English and Spanish.',
+    es: 'Sin cuenta. Tus fichas se quedan en tu navegador. Las acciones de IA y de búsqueda envían la información necesaria a los proveedores que elijas. En francés, inglés y español.' },
+  'On commence par votre rendez-vous, ou par la vidéo ?': { en: 'Shall we start with your meeting, or with the video?', es: '¿Empezamos por tu reunión o por el vídeo?' },
+  'Regarder d’abord la vidéo de 2 minutes': { en: 'Watch the 2-minute video first', es: 'Ver primero el vídeo de 2 minutos' },
+  'Ensuite : l’outil s’ouvre tout de suite. Vous collez une clé d’IA dans Réglages, ou vous essayez le mode démo.': {
+    en: 'Next: the tool opens right away. Paste an AI key in Settings, or try demo mode.',
+    es: 'Después: la herramienta se abre enseguida. Pega una clave de IA en Ajustes, o prueba el modo demo.' },
   'TPE / PME': { en: 'Small business', es: 'Pymes' },
   // fiche exemple de la page d'accueil (cas démo fictif)
   'carnet de préparation': { en: 'meeting prep notebook', es: 'cuaderno de preparación' },

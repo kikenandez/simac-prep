@@ -15,24 +15,121 @@
   <meta property="og:image" content="https://simac.avapmo.com/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="SIMAC Prep : préparez vos rendez-vous de vente en 20 minutes, avec un exemple de fiche rendez-vous.">
+  <meta property="og:image:alt" content="SIMAC Prep : « Mercredi, 10 h, vous vendez. » avec un exemple de fiche de rendez-vous annotée.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://simac.avapmo.com/og-image.jpg">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d6a57'/%3E%3Ctext x='16' y='22' font-size='17' font-family='system-ui' font-weight='700' text-anchor='middle' fill='white'%3ES%3C/text%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500&family=Public+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2315382F'/%3E%3Crect x='5' y='3' width='22' height='26' fill='%23F9FBF8'/%3E%3Ctext x='16' y='21' font-size='18' font-family='Georgia,serif' font-weight='700' text-anchor='middle' fill='%2316201C'%3ES%3C/text%3E%3Cpath d='M9 25.5c4-1 9 .6 14-.4' fill='none' stroke='%23B8321F' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/bitter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/public-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="theme.css">
 </head>
 <body>
   <div id="gate" class="gate" hidden>
     <div class="gate-box">
-      <div class="brand"><span class="logo">S</span> SIMAC Prep <span class="hand" data-i18n>carnet de préparation</span> <span class="lang-switch"></span></div>
-      <div class="gate-hero">
-      <div class="gate-main">
-      <h1 data-i18n>Préparez vos rendez-vous de vente en 20 minutes</h1>
-      <p class="lead" data-i18n>Un outil gratuit, sans compte, qui applique la méthode SIMAC et le profil SONCAS. Vos fiches sont enregistrées dans votre navigateur. Les actions IA et recherche transmettent les informations nécessaires aux fournisseurs choisis.</p>
+      <header class="home-top">
+        <div class="brand">SIMAC Prep</div>
+        <span class="lang-switch"></span>
+        <a class="home-jump" href="#c" data-jump data-i18n>Accéder à l’outil</a>
+      </header>
+      <nav class="rail" aria-label="SIMAC">
+        <a class="l on" href="#s" aria-label="Situation" data-i18n-attr="aria-label">S</a>
+        <a class="l" href="#i" aria-label="Idée" data-i18n-attr="aria-label">I</a>
+        <a class="l" href="#m" aria-label="Mécanisme" data-i18n-attr="aria-label">M</a>
+        <a class="l" href="#a" aria-label="Avantages" data-i18n-attr="aria-label">A</a>
+        <a class="l" href="#c" aria-label="Conclusion" data-i18n-attr="aria-label">C</a>
+        <p class="rail-key" data-i18n>Cette page suit l’ordre SIMAC. C’est celui de votre rendez-vous.</p>
+        <a class="rail-jump" href="#c" data-jump aria-label="Accéder à l’outil" data-i18n-attr="aria-label" data-i18n>Accéder</a>
+      </nav>
+      <main class="home-main">
+        <section class="hs" id="s" data-l="S">
+          <div class="s-grid">
+            <div>
+              <p class="hs-letter" aria-hidden="true">S</p>
+              <p class="hs-word" data-i18n>Situation</p>
+              <h1 data-i18n>Mercredi, 10 h, vous vendez.</h1>
+              <p class="lead" data-i18n>Vous serez face à deux personnes. L’une signe, l’autre convainc. Savez-vous laquelle est laquelle ? Savez-vous ce que vous direz en premier ?</p>
+            </div>
+            <div>
+              <article class="fiche bristol" aria-label="Exemple de fiche" data-i18n-attr="aria-label">
+                <header>
+                  <p data-i18n>Mercredi, 10 h, visio, 30 minutes</p>
+                  <h2>Atelier Ligne Haute</h2>
+                  <p data-i18n>Cabinet d’architectes, 22 personnes</p>
+                </header>
+                <div class="band"><span class="l" aria-hidden="true">S</span><div>
+                  <p><span class="who">Julien</span><span data-i18n>, associé fondateur, </span><span class="pm pm-c"><span data-i18n>signe</span><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path pathLength="1" d="M 22 5 C 60 -2, 99 4, 97 22 C 95 39, 12 40, 4 24 C -2 9, 30 1, 78 4"/></svg></span></p>
+                  <p class="sc" data-i18n>Argent 3, Confort 3</p>
+                  <p><span class="who">Sarah</span><span data-i18n>, communication, </span><span class="pm pm-u"><span data-i18n>prescrit</span><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path pathLength="1" d="M 5 37 C 30 33, 68 40, 96 35"/></svg></span></p>
+                  <p class="sc" data-i18n>Orgueil 3, Sympathie 2</p>
+                </div></div>
+                <div class="band"><span class="l" aria-hidden="true">I</span><p class="q" data-i18n>« Une demi-matinée, zéro réunion bloquée, et un site qui ressemble enfin à l’agence. »</p></div>
+                <div class="band"><span class="l" aria-hidden="true">M</span><div>
+                  <p data-i18n>Une demi-matinée chez vous, cinq minutes par personne, photos livrées en 5 jours.</p>
+                  <p class="coach" data-i18n>Le prix ? En dernier !</p>
+                </div></div>
+                <div class="band"><span class="l" aria-hidden="true">A</span><p data-i18n>Tout le monde voudra sa photo sur le site.</p></div>
+                <div class="band"><span class="l" aria-hidden="true">C</span><p class="q" data-i18n>« Mardi ou jeudi pour la prise de vue ? »</p></div>
+              </article>
+              <p class="fiche-cap" data-i18n>Exemple fictif : une photographe rencontre un cabinet d’architectes.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="hs gate-videos" id="i" data-l="I">
+          <p class="hs-letter" aria-hidden="true">I</p>
+          <p class="hs-word" data-i18n>Idée</p>
+          <h2 data-i18n>L’idée : ce soir, vingt minutes, une fiche.</h2>
+          <p class="lead" data-i18n>SIMAC Prep vous pose les questions d’un coach de vente et range vos réponses sur une fiche : votre offre, votre client, ce qui motive chaque personne, l’ordre dans lequel parler. Vous la relisez avant d’entrer.</p>
+          <div class="i-grid">
+            <figure><video controls preload="none" playsinline poster="videos/video-0-en-une-minute.jpg" width="1280" height="720"><source src="videos/video-0-en-une-minute.mp4" type="video/mp4"></video></figure>
+            <div>
+              <h3 class="vtitle" data-i18n>SIMAC Prep en moins de 2 minutes</h3>
+              <p class="vmeta">1:44</p>
+              <p data-i18n>Une photographe prépare son rendez-vous avec un cabinet d’architectes : l’offre, le client, les deux personnes à convaincre, le déroulé, puis le suivi.</p>
+              <p class="note video-lang" data-i18n>Vidéos en français.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="hs gate-videos" id="m" data-l="M">
+          <p class="hs-letter" aria-hidden="true">M</p>
+          <p class="hs-word" data-i18n>Mécanisme</p>
+          <h2 data-i18n>Cinq étapes, dans cet ordre.</h2>
+          <ol class="msteps">
+            <li class="bristol"><div><h3 data-i18n>Offre</h3><p data-i18n>Décrivez ce que vous vendez ou joignez votre plaquette. L’outil note la maturité de l’offre de 1 à 5. Si elle n’est pas prête, il vous le dit, et il dit quoi compléter.</p></div>
+              <div class="mvid"><video controls preload="none" playsinline poster="videos/video-1-outil-dit-non.jpg" width="640" height="360"><source src="videos/video-1-outil-dit-non.mp4" type="video/mp4"></video><h4 class="vtitle" data-i18n>L’outil vous dit non</h4><p class="vmeta">1:20</p></div></li>
+            <li class="bristol"><div><h3 data-i18n>Client</h3><p data-i18n>Dites qui vous allez voir. La fiche sépare les faits sourcés des hypothèses et prépare vos questions de découverte.</p></div>
+              <div class="mvid"><video controls preload="none" playsinline poster="videos/video-3-avant-d-entrer.jpg" width="640" height="360"><source src="videos/video-3-avant-d-entrer.mp4" type="video/mp4"></video><h4 class="vtitle" data-i18n>Ce que vous savez avant d’entrer</h4><p class="vmeta">1:26</p></div></li>
+            <li class="bristol"><div><h3 data-i18n>Persona</h3><p data-i18n>Pour chaque personne, jusqu’à trois, les motivations SONCAS notées de 1 à 3. Un seul message principal, calé sur qui décide.</p></div>
+              <div class="mvid"><video controls preload="none" playsinline poster="videos/video-2-deux-interlocuteurs.jpg" width="640" height="360"><source src="videos/video-2-deux-interlocuteurs.mp4" type="video/mp4"></video><h4 class="vtitle" data-i18n>Un rendez-vous, deux interlocuteurs</h4><p class="vmeta">2:07</p></div></li>
+            <li class="bristol"><div><h3>SIMAC</h3><p data-i18n>Le déroulé de votre rendez-vous, dans l’ordre que suit cette page : Situation, Idée, Mécanisme, Avantages, Conclusion. Objections préparées.</p></div></li>
+            <li class="bristol"><div><h3 data-i18n>Suivi</h3><p data-i18n>Racontez le rendez-vous. L’outil rédige le mail de suivi autour de l’action convenue et garde la mémoire.</p></div>
+              <div class="mvid"><video controls preload="none" playsinline poster="videos/video-4-apres-le-rendez-vous.jpg" width="640" height="360"><source src="videos/video-4-apres-le-rendez-vous.mp4" type="video/mp4"></video><h4 class="vtitle" data-i18n>Après le rendez-vous</h4><p class="vmeta">1:22</p></div></li>
+          </ol>
+          <p class="note video-lang" data-i18n>Vidéos en français.</p>
+          <p class="prix" data-i18n>Le prix se dit à la fin du mécanisme. Le voici : l’outil est gratuit.</p>
+      <p class="note keys" data-i18n>Il vous faut une clé d’IA gratuite (Groq, Gemini, Mistral, OpenRouter), une clé Claude (Anthropic, payante à l’usage) ou Ollama en local — à coller dans Réglages — ou le mode démo pour découvrir.</p>
+      <p class="note keys" data-i18n>Une clé gratuite sert à tester et à traiter des données publiques, comme les sites web, plaquettes, fiches d’entreprise et profils publics. Avec une offre gratuite, le fournisseur peut réutiliser ce que vous envoyez : nous déconseillons d’y mettre des données non publiques (mails reçus, devis, notes internes, coordonnées personnelles). Pour ces données, utilisez une clé d’une offre payante <b>souscrite chez votre fournisseur d’IA</b> (Groq, Gemini, Mistral, OpenRouter — rien n’est payé à AVApmo, l’outil reste gratuit) dont les conditions excluent l’usage de vos données, ou Ollama en local : rien ne sort de votre ordinateur.</p>
+        </section>
+
+        <section class="hs" id="a" data-l="A">
+          <p class="hs-letter" aria-hidden="true">A</p>
+          <p class="hs-word" data-i18n>Avantages</p>
+          <h2 data-i18n>Ce que vous y gagnez.</h2>
+          <ul class="gains">
+            <li data-i18n>Vous savez à qui parler en premier.</li>
+            <li data-i18n>Vous ne donnez plus le prix trop tôt.</li>
+            <li data-i18n>Vous ne repartez plus sans une date.</li>
+          </ul>
+          <p class="faits" data-i18n>Sans compte. Vos fiches restent dans votre navigateur. Les actions IA et recherche transmettent les informations nécessaires aux fournisseurs choisis. En français, en anglais, en espagnol.</p>
+        </section>
+
+        <section class="hs" id="c" data-l="C">
+          <p class="hs-letter" aria-hidden="true">C</p>
+          <p class="hs-word" data-i18n>Conclusion</p>
+          <h2 data-i18n>On commence par votre rendez-vous, ou par la vidéo ?</h2>
+          <div class="c-card bristol">
       <form id="gate-form" class="gate-form">
         <label><span data-i18n>Votre adresse email</span> <input type="email" id="gate-email" placeholder="vous@entreprise.fr" data-i18n-attr="placeholder" autocomplete="email" required></label>
         <label class="check"><input type="checkbox" id="gate-accept" required> <span data-i18n>J’ai lu et j’accepte les conditions d’utilisation.</span></label>
@@ -52,77 +149,10 @@
         <p class="note"><a href="#" id="gate-already" data-i18n>J’ai déjà confirmé</a></p>
         <p class="note" id="gate-already-help" hidden data-i18n>L’accès s’ouvre quand le lien du mail est ouvert <b>dans ce navigateur</b>. Si vous avez cliqué depuis votre téléphone ou un autre navigateur, ouvrez le mail ici et cliquez sur le lien, ou copiez-le dans la barre d’adresse de ce navigateur.</p>
       </div>
-      </div>
-      <aside class="gate-sample" aria-label="Exemple de fiche" data-i18n-attr="aria-label">
-        <div class="tape" aria-hidden="true"></div>
-        <article class="sample-card">
-          <p class="sample-kicker" data-i18n>Exemple · mercredi 10 h · visio 30 min</p>
-          <h2>Atelier Ligne Haute</h2>
-          <p data-i18n>Cabinet d’architectes, 22 personnes.</p>
-          <div class="sample-people">
-            <div><b>Julien</b><span data-i18n>Associé fondateur · signe</span><span data-i18n>Argent 3 · Confort 3</span></div>
-            <div><b>Sarah</b><span data-i18n>Communication · prescrit</span><span data-i18n>Orgueil 3 · Sympathie 2</span></div>
+            <p class="c-alt"><a href="#i" data-i18n>Regarder d’abord la vidéo de 2 minutes</a></p>
+            <p class="c-next" data-i18n>Ensuite : l’outil s’ouvre tout de suite. Vous collez une clé d’IA dans Réglages, ou vous essayez le mode démo.</p>
           </div>
-          <p class="sample-quote" data-i18n>« Une demi-matinée, zéro réunion bloquée, et un site qui ressemble enfin à l’agence. »</p>
-        </article>
-        <p class="hand-note" data-i18n>↑ Julien signe, Sarah convainc.<br>Le prix ? En dernier !</p>
-      </aside>
-      </div>
-      <section class="gate-videos" aria-labelledby="gate-videos-title">
-        <div class="video-head">
-          <h2 id="gate-videos-title" data-i18n>Voir l’outil en action</h2>
-          <p class="note video-lang" data-i18n>Vidéos en français.</p>
-        </div>
-        <div class="video-main">
-          <figure>
-            <video controls preload="none" playsinline poster="videos/video-0-en-une-minute.jpg" width="1280" height="720">
-              <source src="videos/video-0-en-une-minute.mp4" type="video/mp4">
-            </video>
-          </figure>
-          <div class="video-main-text">
-            <p class="video-kicker"><span data-i18n>Vidéo 0</span> · 1:44</p>
-            <h3 data-i18n>SIMAC Prep en moins de 2 minutes</h3>
-            <p data-i18n>Une photographe prépare son rendez-vous avec un cabinet d’architectes : l’offre, le client, les deux personnes à convaincre, le déroulé, puis le suivi.</p>
-            <p class="hand-note" data-i18n>← commencez par celle-ci</p>
-          </div>
-        </div>
-        <ul class="video-gallery">
-          <li>
-            <video controls preload="none" playsinline poster="videos/video-1-outil-dit-non.jpg" width="640" height="360"><source src="videos/video-1-outil-dit-non.mp4" type="video/mp4"></video>
-            <p class="video-kicker"><span data-i18n>Vidéo 1</span> · 1:20</p>
-            <h3 data-i18n>L’outil vous dit non</h3>
-            <p class="note" data-i18n>Une offre pas encore prête : l’outil le dit, et dit quoi compléter.</p>
-          </li>
-          <li>
-            <video controls preload="none" playsinline poster="videos/video-2-deux-interlocuteurs.jpg" width="640" height="360"><source src="videos/video-2-deux-interlocuteurs.mp4" type="video/mp4"></video>
-            <p class="video-kicker"><span data-i18n>Vidéo 2</span> · 2:07</p>
-            <h3 data-i18n>Un rendez-vous, deux interlocuteurs</h3>
-            <p class="note" data-i18n>Réglementation, motivations SONCAS de chacun, déroulé SIMAC et fiche imprimée.</p>
-          </li>
-          <li>
-            <video controls preload="none" playsinline poster="videos/video-3-avant-d-entrer.jpg" width="640" height="360"><source src="videos/video-3-avant-d-entrer.mp4" type="video/mp4"></video>
-            <p class="video-kicker"><span data-i18n>Vidéo 3</span> · 1:26</p>
-            <h3 data-i18n>Ce que vous savez avant d’entrer</h3>
-            <p class="note" data-i18n>Concurrents, données officielles, annonces légales : les faits sourcés d’un côté, les hypothèses de l’autre.</p>
-          </li>
-          <li>
-            <video controls preload="none" playsinline poster="videos/video-4-apres-le-rendez-vous.jpg" width="640" height="360"><source src="videos/video-4-apres-le-rendez-vous.mp4" type="video/mp4"></video>
-            <p class="video-kicker"><span data-i18n>Vidéo 4</span> · 1:22</p>
-            <h3 data-i18n>Après le rendez-vous</h3>
-            <p class="note" data-i18n>Débrief, actions à l’agenda, mail de suivi et historique.</p>
-          </li>
-        </ul>
-      </section>
-      <ol class="gate-steps">
-        <li data-i18n><b>Offre</b> — décrivez votre produit, joignez une plaquette : l’IA remplit la fiche et note la maturité (1-5).</li>
-        <li data-i18n><b>Client</b> — qui vous allez voir (jusqu’à 3 personnes), dans quel cadre : fiche avec faits sourcés, hypothèses et questions de découverte.</li>
-        <li data-i18n><b>Persona</b> — motivations SONCAS notées 1-3 pour chaque personne, tensions entre elles, un seul message principal calé sur qui décide.</li>
-        <li data-i18n><b>SIMAC</b> — le déroulé du rendez-vous, prix en dernier, objections préparées.</li>
-        <li data-i18n><b>Suivi</b> — racontez le rendez-vous : mail de suivi centré sur l’action convenue, mémoire CSV.</li>
-      </ol>
-      <p class="note" data-i18n>Il vous faut une clé d’IA gratuite (Groq, Gemini, Mistral, OpenRouter), une clé Claude (Anthropic, payante à l’usage) ou Ollama en local — à coller dans Réglages — ou le mode démo pour découvrir.</p>
-      <p class="note" data-i18n>Une clé gratuite sert à tester et à traiter des données publiques, comme les sites web, plaquettes, fiches d’entreprise et profils publics. Avec une offre gratuite, le fournisseur peut réutiliser ce que vous envoyez : nous déconseillons d’y mettre des données non publiques (mails reçus, devis, notes internes, coordonnées personnelles). Pour ces données, utilisez une clé d’une offre payante <b>souscrite chez votre fournisseur d’IA</b> (Groq, Gemini, Mistral, OpenRouter — rien n’est payé à AVApmo, l’outil reste gratuit) dont les conditions excluent l’usage de vos données, ou Ollama en local : rien ne sort de votre ordinateur.</p>
-      <details class="gate-terms" open>
+      <details class="gate-terms">
         <summary data-i18n><b>Conditions d’utilisation</b></summary>
         <ul class="plain">
           <li data-i18n>Outil fourni « tel quel », <b>sans garantie</b>. Les contenus produits (y compris par l’IA) peuvent être incomplets ou erronés : vous les vérifiez et les utilisez <b>sous votre propre responsabilité</b>.</li>
@@ -133,7 +163,9 @@
           <li data-i18n>Usage personnel et professionnel libre et gratuit. Code source disponible sous licence <a href="https://github.com/kikenandez/simac-prep/blob/main/LICENSE" target="_blank" rel="noopener" aria-label="MIT + Commons Clause (nouvel onglet)">MIT + Commons Clause</a> : <b>toute revente de l’outil, ou d’un service qui repose essentiellement sur lui, demande l’accord préalable de l’auteur</b> — <a href="mailto:contact@avapmo.com">contact@avapmo.com</a>.</li>
         </ul>
       </details>
-      <p class="note" data-i18n>Créé par <a href="https://adp.avapmo.com" target="_blank" rel="noopener" aria-label="adp.avapmo.com (nouvel onglet)">adp.avapmo.com</a>. Contact : <a href="mailto:contact@avapmo.com">contact@avapmo.com</a>. L’utilisation est gratuite.</p>
+      <p class="note credits" data-i18n>Créé par <a href="https://adp.avapmo.com" target="_blank" rel="noopener" aria-label="adp.avapmo.com (nouvel onglet)">adp.avapmo.com</a>. Contact : <a href="mailto:contact@avapmo.com">contact@avapmo.com</a>. L’utilisation est gratuite.</p>
+        </section>
+      </main>
     </div>
   </div>
 
@@ -172,5 +204,6 @@
   <div id="toast" class="toast" hidden></div>
   <script type="module" src="app.js"></script>
   <script type="module" src="lib/videos.js"></script>
+  <script type="module" src="lib/home.js"></script>
 </body>
 </html>
