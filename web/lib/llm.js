@@ -1,5 +1,5 @@
 // lib/llm.js — provider-agnostic chat completion over OpenAI-compatible endpoints.
-// Every provider listed here has a free tier (or runs locally). Keys live in the
+// Most providers listed here have a free tier (or run locally); Anthropic and mistralPaid are pay-as-you-go. Keys live in the
 // browser (localStorage) and are sent only to the provider the user picked.
 import { t } from './i18n.js';
 import { fixOutput } from './glossary.js';
@@ -23,6 +23,13 @@ export const PROVIDERS = {
     label: t('Mistral (free "experiment" plan)'),
     baseUrl: 'https://api.mistral.ai/v1',
     model: 'mistral-small-latest',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+    needsKey: true,
+  },
+  mistralPaid: {
+    label: t('Mistral (offre payante, votre propre clé)'),
+    baseUrl: 'https://api.mistral.ai/v1',
+    model: 'mistral-large-latest',
     keyUrl: 'https://console.mistral.ai/api-keys',
     needsKey: true,
   },
