@@ -101,6 +101,7 @@ export function resolve(settings = loadSettings()) {
     apiKey: settings.apiKey || '',
     needsKey: p.needsKey,
     native: p.native || '',
+    noThink: Boolean(settings.noThink),
   };
 }
 
@@ -156,6 +157,9 @@ export async function chat(messages, opts = {}) {
     temperature: opts.temperature ?? 0.4,
   };
   if (opts.json && cfg.provider !== 'ollama') body.response_format = { type: 'json_object' };
+  // Ollama « sans réflexion » : les modèles qui réfléchissent (Gemma, Qwen, DeepSeek…) passent de 10 min à moins de 8 min par appel.
+  // reasoning_effort: 'none' pour l'API compatible OpenAI ; think: false pour l'API native d'Ollama (ignoré sinon).
+  if (cfg.provider === 'ollama' && cfg.noThink) { body.reasoning_effort = 'none'; body.think = false; }
 
   const headers = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
@@ -164,9 +168,14 @@ export async function chat(messages, opts = {}) {
     headers['X-Title'] = 'SIMAC Prep';
   }
 
-  const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+  let res = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: 'POST', headers, body: JSON.stringify(body), signal: opts.signal,
   });
+  if (res.status === 400 && body.reasoning_effort) {
+    // version d'Ollama qui ne connaît pas reasoning_effort : on réessaie sans
+    const txt = await res.clone().text().catch(() => '');
+    if (/reasoning|think/i.test(txt)) { delete body.reasoning_effort; delete body.think; res = await fetch(`${cfg.baseUrl}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal: opts.signal }); }
+  }
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
     throw new Error(`LLM_HTTP_${res.status}: ${txt.slice(0, 300)}`);
@@ -236,6 +245,7 @@ function mockChat(messages, opts) {
   /** Texte de démo dans la langue demandée : L({ fr, en, es }). */
   const L = (o) => o[lang] ?? o.en ?? o.fr;
   const delay = (v) => new Promise((r) => setTimeout(() => r(v), 400));
+  const priority = /OBJECTION PRIORITAIRE \(ses mots exacts\) : « (.+?) »\./.exec(last)?.[1] || '';
 
   if (task === 'offer_extract') {
     return delay(JSON.stringify({
@@ -403,7 +413,8 @@ function mockChat(messages, opts) {
     return delay(JSON.stringify({
       company_summary: f.company_summary,
       contact_summary: f.contact_summary,
-      likely_problems: f.likely_problems,
+      // la première difficulté vient de la saisie de l'utilisateur (connue) ; les autres sont des hypothèses à vérifier
+      likely_problems: f.likely_problems.map((p, i) => (i === 0 ? { problem: p, basis: 'known', source_ids: ['client'], check: '' } : { problem: p, basis: 'assumed', source_ids: [], check: f.questions[i] || '' })),
       stakes: f.stakes,
       facts: [],
       participants: (client.contacts || []).map(p => ({ name: p.name || p.role, documented_role: p.role || f.role, identity_check: f.identity, hypothesis: f.hypothesis, question: f.pq, source_ids: ['client'] })),
@@ -521,12 +532,20 @@ function mockChat(messages, opts) {
       advantages: f.advantages,
       conclusion: f.conclusion,
       objections: [
+        ...(priority ? [mockPriority(priority, L)] : []),
         { who: f.who, objection: f.o1, response: f.r1 },
         { who: f.who, objection: f.o2, response: f.r2 },
       ],
       gaps: [f.gap],
       opening: f.opening,
     }));
+  }
+  if (task === 'priority_objection') return delay(JSON.stringify({ ...mockPriority(priority, L), gap: '' }));
+  if (task === 'plain_words') {
+    // démo : retire les termes interdits du texte, sans IA
+    let texts = {}; try { texts = JSON.parse(/TEXTES :\n([^\n]+)/.exec(last)?.[1] || '{}'); } catch {}
+    const terms = [...(/Réécris[^\n]*/.exec(last)?.[0] || '').split(' : ').slice(1).join(' : ').matchAll(/« ([^»]+) »/g)].map((m) => m[1]);
+    return delay(JSON.stringify(Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, terms.reduce((x, term) => x.split(term).join('…'), String(v))]))));
   }
   if (task === 'followup') {
     const f = L({
@@ -557,4 +576,14 @@ function mockChat(messages, opts) {
     }));
   }
   return delay(JSON.stringify({ text: '[DEMO] ' + last.slice(0, 200) }));
+}
+
+/** Démo : objection prioritaire en quatre temps, qui reprend ses mots. */
+function mockPriority(objection, L) {
+  const st = L({
+    fr: { welcome: `[DEMO] « ${objection} » : c’est une vraie question, merci de la poser franchement.`, dig: '[DEMO] Qu’est-ce qui vous inquiète le plus derrière cette question ?', answer: '[DEMO] Réponse à cette question précise, avec la fiche offre.', relaunch: '[DEMO] Si ce point est réglé, on regarde ensemble la prochaine étape ?' },
+    en: { welcome: `[DEMO] “${objection}”: that is a fair question, thank you for asking it openly.`, dig: '[DEMO] What worries you most behind that question?', answer: '[DEMO] An answer to this exact question, from the offer sheet.', relaunch: '[DEMO] If that point is settled, shall we look at the next step together?' },
+    es: { welcome: `[DEMO] «${objection}»: es una pregunta legítima, gracias por plantearla con franqueza.`, dig: '[DEMO] ¿Qué es lo que más te preocupa detrás de esa pregunta?', answer: '[DEMO] Respuesta a esta pregunta precisa, con la ficha de la oferta.', relaunch: '[DEMO] Si ese punto queda resuelto, ¿vemos juntos el siguiente paso?' },
+  });
+  return { who: '', objection, priority: true, steps: st, response: '' };
 }

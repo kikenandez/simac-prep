@@ -1,4 +1,4 @@
-import { activeSources, clientQueries, competitorQuery, companySource, entityFacts, fetchNotices, readUrl, safeUrl, positionable, positioningChoice, rankSources, sanitizeComparison, sanitizePositioning, searchCompanies, searchWeb, sourceId, upsertSources } from './research.js';
+import { activeSources, clientQueries, competitorQuery, companySource, entityFacts, makeSource, fetchNotices, readUrl, safeUrl, positionable, positioningChoice, rankSources, sanitizeComparison, sanitizePositioning, searchCompanies, searchWeb, sourceId, upsertSources } from './research.js';
 import { localDay } from './dates.js';
 import { competitionMessages, positioningMessages } from './prompts.js';
 import { chatJSON, loadSettings } from './llm.js';
@@ -35,6 +35,22 @@ export function renderEvidence(el, sources, changed, rank = null) {
   el.querySelectorAll('[data-remove]').forEach(button => button.onclick = () => { sources.splice(+button.dataset.remove, 1); changed(); });
 }
 
+/** Sans clé Jina (ou page illisible) : coller soi-même le texte d'une source, avec son adresse si on l'a. Ouvert par défaut sans clé. */
+function pasteBlock(prefix) {
+  const open = !(loadSettings().jinaKey || '').trim();
+  return `<details class="paste-source" id="${prefix}-paste-box" ${open ? 'open' : ''}><summary>${t('Coller une source à la main')}${open ? ' ' + t('(pas de clé Jina)') : ''}</summary>
+    <label>${t('Adresse de la page (facultatif)')} <input id="${prefix}-paste-url" placeholder="https://…"></label>
+    <label>${t('Texte copié de la page')} <textarea id="${prefix}-paste-text" rows="4"></textarea></label>
+    <button class="btn ghost small" id="${prefix}-paste">${t('Ajouter aux sources')}</button></details>`;
+}
+/** Source collée → makeSource ; l'adresse n'est gardée que si c'est une vraie URL http(s). */
+function pastedSource(el, prefix, toast) {
+  const text = el.querySelector(`#${prefix}-paste-text`).value.trim();
+  if (!text) { toast(t('Collez d’abord le texte de la source.')); return null; }
+  const url = safeUrl(el.querySelector(`#${prefix}-paste-url`).value.trim());
+  return makeSource(url || `collé ${new Date().toISOString().slice(0, 16)}`, url ? 'web' : 'notes', text, { title: url ? '' : t('Source collée'), included: true });
+}
+
 export function mountMarket(el, getState, { save, invalidate, busy, toast }) {
   if (!el) return;
   const state = getState(), m = state.market;
@@ -57,6 +73,7 @@ export function mountMarket(el, getState, { save, invalidate, busy, toast }) {
     <p class="note">${t('Recherche web : clé Jina requise dans Réglages, crédits selon votre offre. Vérifiez l’identité, le marché et les dates, puis cochez les sources utiles.')}</p>
     <label>${t('Page d’un concurrent / d’une alternative')} <input id="market-url" value="${esc(m.url)}" placeholder="https://…"></label>
     <div class="actions"><button class="btn ghost small" id="market-read">${t('Lire cette page')}</button></div>
+    ${pasteBlock('market')}
     <div id="market-sources"></div>
     <button class="btn" id="market-compare">${t('Comparer avec mon offre')}</button>
     <div id="market-comparison"></div></div>`;
@@ -86,6 +103,7 @@ export function mountMarket(el, getState, { save, invalidate, busy, toast }) {
     if (!current() || marketFingerprint(state) !== fingerprint) return;
     source.included = false; m.sources = upsertSources(m.sources, [source]); changed();
   });
+  el.querySelector('#market-paste').onclick = () => { const src = pastedSource(el, 'market', toast); if (!src) return; m.sources = upsertSources(m.sources, [src]); changed(); toast(t('Source ajoutée.')); };
   el.querySelector('#market-compare').onclick = e => busy(e.currentTarget, async () => {
     if (!activeSources(m.sources).length) return toast(t('Vérifiez et cochez au moins une source.'));
     const fingerprint = JSON.stringify([marketFingerprint(state), m.sources]);
@@ -149,7 +167,7 @@ export function mountClientResearch(el, getState, { save, invalidate, busy, toas
   el.innerHTML = `<div class="card"><h2>${t('Identifier l’entreprise ou l’établissement')}</h2>
     ${countryPicker('client-country')}
     ${C.officialApi ? `<p class="note">${t('Données officielles françaises, sans clé. Vérifiez la commune, le SIRET et l’état de l’établissement avant de le choisir.')}</p>
-    <label>${t('Nom, SIREN ou SIRET')} <input id="company-query" value="${esc(r.query || state.client.company)}"></label>
+    <label>${t('Nom, sigle, enseigne, SIREN ou SIRET')} <input id="company-query" value="${esc(r.query || state.client.company)}"></label>
     <div class="actions"><button class="btn ghost" id="company-search">${t('Rechercher dans l’Annuaire des entreprises')}</button></div>
     <div id="company-candidates" aria-live="polite"></div>
     ${entity ? `<div class="card soft"><b>${esc(entity.name)}</b><p>${esc(entity.address)}<br>SIREN ${esc(entity.siren)}, SIRET ${esc(entity.siret)}</p>
@@ -167,7 +185,8 @@ export function mountClientResearch(el, getState, { save, invalidate, busy, toas
     <label>${t('Angle de recherche')} <select id="client-search-angle">${queries.map((q, i) => `<option value="${i}">${esc(q.label)}</option>`).join('')}</select></label>
     <label>${t('Recherche modifiable')} <textarea id="client-search-query">${esc(queries[0]?.query || '')}</textarea></label>
     <button class="btn ghost" id="client-research-search">${t('Rechercher cet angle sur le web')}</button>
-    <p class="note">${t('Clé Jina requise. Pour un profil inaccessible, ajoutez un extrait professionnel pertinent dans les notes.')}</p></div>`;
+    <p class="note">${t('Clé Jina requise. Pour un profil inaccessible, ajoutez un extrait professionnel pertinent dans les notes.')}</p>
+    ${pasteBlock('client')}</div>`;
   el.querySelector('#client-country').onchange = e => { setCountry(e.target.value); syncCountrySwitches(); redraw(); };
   el.querySelector('#registry-read')?.addEventListener('click', e => busy(e.currentTarget, async () => {
     const fingerprint = clientFingerprint(state);
@@ -176,6 +195,10 @@ export function mountClientResearch(el, getState, { save, invalidate, busy, toas
     state.sources = upsertSources(state.sources, [{ ...source, kind: 'registre', subject: 'organisation', included: false }]);
     invalidate(); save(); sourcesChanged(); toast(t('Page ajoutée aux sources : vérifiez-la puis cochez-la.'));
   }));
+  el.querySelector('#client-paste').onclick = () => {
+    const src = pastedSource(el, 'client', toast); if (!src) return;
+    state.sources = upsertSources(state.sources, [{ ...src, subject: 'organisation' }]); invalidate(); save(); sourcesChanged(); toast(t('Source ajoutée.'));
+  };
   if (!C.officialApi) { bindClientSearch(); return; }
   el.querySelector('#company-query').oninput = e => { r.query = e.target.value; save(); };
   el.querySelector('#company-search').onclick = e => busy(e.currentTarget, async () => {
@@ -184,7 +207,7 @@ export function mountClientResearch(el, getState, { save, invalidate, busy, toas
     const candidates = await searchCompanies(query, state.client.location || '');
     if (!current() || fingerprint !== clientFingerprint(state) || !el.isConnected) return;
     const out = el.querySelector('#company-candidates');
-    out.innerHTML = candidates.length ? candidates.map((c, i) => `<div class="card"><b>${esc(c.name)}</b><p>${esc(c.address)}<br>SIREN ${esc(c.siren)}, SIRET ${esc(c.siret)}. ${c.status === 'A' ? t('Établissement actif.') : t('Fermé ou état à vérifier.')}</p><button class="btn ghost small" data-select-company="${i}">${t('Choisir cet établissement')}</button></div>`).join('') : `<p>${t('Aucun résultat. Vérifiez le nom, la commune ou le numéro. Vous pouvez continuer avec vos notes et des sources web.')}</p>`;
+    out.innerHTML = candidates.length ? candidates.map((c, i) => `<div class="card"><b>${esc(c.name)}</b>${c.sigle && !c.name.includes(c.sigle) ? ` <span class="muted">(${esc(c.sigle)})</span>` : ''}<p>${esc(c.address)}<br>SIREN ${esc(c.siren)}, SIRET ${esc(c.siret)}. ${c.status === 'A' ? t('Établissement actif.') : t('Fermé ou état à vérifier.')}</p><button class="btn ghost small" data-select-company="${i}">${t('Choisir cet établissement')}</button></div>`).join('') : `<p>${t('Aucun résultat. Vérifiez le nom, la commune ou le numéro. Vous pouvez continuer avec vos notes et des sources web.')}</p><p class="note">${t('Nom d’usage introuvable ? Cherchez-le sur {link}, puis collez ici son SIREN (9 chiffres).', { link: link(`https://annuaire-entreprises.data.gouv.fr/rechercher?terme=${encodeURIComponent(query)}`, 'annuaire-entreprises.data.gouv.fr') })}</p>`;
     out.querySelectorAll('[data-select-company]').forEach(button => button.onclick = () => {
       const c = candidates[+button.dataset.selectCompany];
       if (r.entity && r.entity.siret !== c.siret) state.sources.forEach(s => { s.included = false; s.stale = true; });

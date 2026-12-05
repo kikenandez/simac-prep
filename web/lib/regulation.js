@@ -18,6 +18,11 @@ export const DOMAINS = {
 };
 
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[’'`]/g, ' ');
+// Faux positifs connus : « restauration écologique » n'est pas un restaurant. Ces tournures sont retirées avant la détection.
+const NOT_A_DOMAIN = ['restauration ecologique', 'restauration des milieux', 'restauration des ecosystemes', 'restauration de la biodiversite', 'restauration des sols', 'restauration de sites', 'restauration de zones humides', 'restauration du patrimoine', 'restauration de meubles', 'restauration d oeuvres', 'restauration de tableaux', 'restauration de monuments', 'restauration de vehicules', 'restauration de donnees',
+  'ecological restoration', 'habitat restoration', 'restauracion ecologica', 'restauracion de ecosistemas', 'restauracion del patrimonio', 'restauracion de muebles', 'restauracion de obras'];
+const NOT_RX = new RegExp(NOT_A_DOMAIN.map((x) => x.replace(/ /g, '\\s+')).join('|'), 'g');
+const productText = (product) => fold(TEXT_KEYS.map((k) => product[k] || '').join('\n')).replace(NOT_RX, ' ');
 const RX = Object.fromEntries(Object.entries(DOMAINS).map(([d, stems]) => [d, new RegExp(`(?<![a-z0-9])(${[...new Set(stems)].map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`)]));
 // Ce que fait l'offre, pas à qui elle se vend : un éditeur qui vend aux écoles n'enseigne pas (cibles, preuves, prix,
 // conditions, réglementation et contraintes déjà écrites ne comptent pas comme indice).
@@ -25,13 +30,13 @@ const TEXT_KEYS = ['name', 'oneLiner', 'who', 'mechanism'];
 
 /** Domaines réglementés repérés dans la fiche (indices à confirmer, jamais une conclusion). */
 export function detectDomains(product = {}) {
-  const text = fold(TEXT_KEYS.map((k) => product[k] || '').join('\n'));
+  const text = productText(product);
   return Object.keys(RX).filter((d) => RX[d].test(text));
 }
 
 /** Mots de la fiche qui ont déclenché l'indice (pour montrer à la personne sur quoi l'outil s'appuie). */
 export function detectHints(product = {}) {
-  const text = fold(TEXT_KEYS.map((k) => product[k] || '').join('\n'));
+  const text = productText(product);
   const hints = [];
   for (const d of Object.keys(RX)) {
     const m = RX[d].exec(text); if (!m) continue;
@@ -140,9 +145,12 @@ export function sourcedRequirements(proposal) {
  *      · rien → 'none'.
  * search : 'propose' (chercher et proposer) | 'confirm' (documents déclarés) | ''.
  */
-export function regulationStatus(product = {}, { aiRegulated = false, searched = false, answers = {}, proposal = null } = {}) {
-  const domains = detectDomains(product);
-  const hints = detectHints(product);
+export function regulationStatus(product = {}, { aiRegulated = false, searched = false, answers = {}, proposal = null, domain = '' } = {}) {
+  let domains = detectDomains(product);
+  let hints = detectHints(product);
+  // secteur corrigé par la personne : « none » = mauvaise déduction ; un domaine = celui-là seulement
+  if (domain === 'none') { domains = []; hints = []; }
+  else if (DOMAINS[domain]) { domains = [domain]; hints = hints.filter((h) => h.domain === domain); }
   const detected = Boolean(aiRegulated) || domains.length > 0;
   const sector = ['yes', 'no', 'unknown'].includes(answers.sector) ? answers.sector : '';
   const docs = sector === 'yes' && ['yes', 'no', 'unsure'].includes(answers.docs) ? answers.docs : '';
@@ -154,7 +162,7 @@ export function regulationStatus(product = {}, { aiRegulated = false, searched =
   else if (detected) status = 'suspected';
   else status = 'none';
   const search = status === 'ready' ? 'confirm' : (sector === 'unknown' || (sector === '' && detected) || (sector === 'yes' && docs !== 'yes')) ? 'propose' : '';
-  return { detected, aiRegulated: Boolean(aiRegulated), regulated: sources.length > 0 || sector === 'yes', domains, hints, sources, sector, docs, searched: Boolean(searched), status, cap, search };
+  return { detected, aiRegulated: Boolean(aiRegulated), regulated: sources.length > 0 || sector === 'yes', domains, hints, sources, sector, docs, searched: Boolean(searched), status, cap, search, domain: DOMAINS[domain] || domain === 'none' ? domain : '' };
 }
 
 const VERDICT_BY_SCORE = { 1: 'travailler l’offre', 2: 'travailler l’offre', 3: 'prêt pour des réunions à blanc', 4: 'prêt pour la vente', 5: 'prêt pour la vente' };
@@ -165,10 +173,10 @@ const VERDICT_BY_SCORE = { 1: 'travailler l’offre', 2: 'travailler l’offre',
  * Sans source ni réponse, pas de plafond : un simple indice ne retire rien et le manque « regulation » de l'IA est retiré.
  * gaps : { sourced, not_ready } → { why, fix } dans la langue de l'interface (fournis par l'appelant).
  */
-export function applyRegulation(maturity, product, { aiRegulated, searched = false, answers = {}, proposal = null, gaps: texts = {} } = {}) {
+export function applyRegulation(maturity, product, { aiRegulated, searched = false, answers = {}, proposal = null, domain = '', gaps: texts = {} } = {}) {
   if (!maturity) return maturity;
   const ai = maturity.regulation || {};
-  const st = regulationStatus(product, { aiRegulated: aiRegulated ?? ai.regulated === true, searched, answers, proposal });
+  const st = regulationStatus(product, { aiRegulated: aiRegulated ?? ai.regulated === true, searched, answers, proposal, domain });
   const raw = Math.min(5, Math.max(1, Number(maturity.score) || 1));
   const score = st.cap ? Math.min(raw, st.cap) : raw;
   let gaps = (maturity.gaps || []).filter((g) => g?.field !== 'regulation' || st.cap);
