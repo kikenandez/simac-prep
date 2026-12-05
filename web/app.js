@@ -5,7 +5,7 @@ import { PROVIDERS, loadSettings, saveSettings, resolve, chatJSON, listModels } 
 import { OFFER_KEY_ORDER, OFFER_ESSENTIAL, blockersFrom, essentialGaps, questionTodo } from './lib/offer.js';
 import { fieldKey, normalizeGaps } from './lib/fieldkeys.js';
 import { tagObjections, splitNotes } from './lib/provenance.js';
-import { clientBriefMessages, soncasMessages, simacMessages, followupMessages, offerExtractMessages, offerQuestionMessages, offerMaturityMessages, regulationProposalMessages, clientExtractMessages, clientQuestionMessages, debriefExtractMessages } from './lib/prompts.js';
+import { clientBriefMessages, soncasMessages, simacMessages, followupMessages, offerExtractMessages, offerQuestionMessages, offerMaturityMessages, regulationProposalMessages, priorityObjectionMessages, plainWordsMessages, clientExtractMessages, clientQuestionMessages, debriefExtractMessages } from './lib/prompts.js';
 import { readUrl, searchWeb, notesSource, mergeSources, activeSources, groundBrief, sourceId, upsertSources, competitorQuery, sanitizeComparison } from './lib/research.js';
 import { SONCAS, DEFAULT_SCORES, clampScores, top3, label, packScores, unpackScores, WEIGHTS, blankMine, normMine, lines, mergeScores, withMine, userInput, packMine, unpackMine } from './lib/soncas.js';
 import { listMeetings, saveMeeting, deleteMeeting, exportCSV, importCSV, saveDraft, loadDraft, newId, retrieve, COLUMNS } from './lib/store.js';
@@ -18,10 +18,11 @@ import { extractText, ACCEPT } from './lib/files.js';
 import { hasAccepted, accept, isEmail, isPending, resend, confirmEmail, getConsent } from './lib/consent.js';
 import { CONFIG } from './config.js';
 import { mountCountrySwitch, cityExample, getCountry, geoName, marketLabel } from './lib/countries.js';
-import { applyRegulation, regulationLinks, regulationQuery, regulationStatus, sanitizeProposal, readRegulationAnswer } from './lib/regulation.js';
+import { applyRegulation, detectDomains, regulationLinks, regulationQuery, regulationStatus, sanitizeProposal, readRegulationAnswer } from './lib/regulation.js';
 import { offerLabels, clientLabels, debriefLabels, labelField, labelFields, sourceKind, sourceName } from './lib/fields.js';
 import { marketDefaults, researchDefaults, mountMarket, mountClientResearch, renderEvidence, citations, clientFingerprint } from './lib/research-ui.js';
 import { t, lang, locale, initI18n } from './lib/i18n.js';
+import { splitProblems, offerJargon, withoutClientWords, findJargon, checkPriority } from './lib/guards.js';
 
 const LANG = lang();
 initI18n(); // HTML statique traduit et sélecteur de langue posé avant l'accueil et le premier rendu
@@ -41,7 +42,7 @@ function blank() {
     clientChat: { description: '', chat: [], pendingField: '' },
     sources: [], brief: null,
     persona: { people: [blankPerson()], current: 0, main_message: '', tensions: [], gaps: [] },
-    objective: { primary: '', fallback: '' },
+    objective: { primary: '', fallback: '', priority: '' },
     simac: null,
     debrief: { outcome: '', objectionsHeard: '', decisionMaker: '', nextAction: '', nextOwner: 'me', nextDue: '', nextOutput: '', notes: '', description: '', actions: [blankAction()] },
     followup: null,
@@ -177,10 +178,12 @@ async function busy(btn, fn) {
 function friendlyError(e) {
   const m = String(e?.message || e);
   if (m === 'NO_API_KEY') return t('Ajoutez une clé API gratuite dans Réglages (ou choisissez le mode démo).');
+  const ollama = loadSettings().provider === 'ollama';
+  if (ollama && (m.startsWith('LLM_HTTP_403') || m.includes('Failed to fetch'))) return t('Ollama refuse le site : ajoutez {origin} à OLLAMA_ORIGINS (voir Réglages), puis relancez Ollama.', { origin: location.origin });
   if (m.startsWith('LLM_HTTP_401') || m.startsWith('LLM_HTTP_403')) return t('Clé API refusée. Vérifiez-la dans Réglages.');
   if (m.startsWith('LLM_HTTP_429')) return t('Quota gratuit atteint : patientez une minute ou changez de fournisseur.');
   if (m.startsWith('LLM_HTTP_404') && /model/i.test(m)) return t('Modèle introuvable chez ce fournisseur : dans Réglages, cliquez « Lister les modèles » et choisissez-en un.');
-  if (m.includes('Failed to fetch')) return t('Réseau ou CORS bloqué. Pour Ollama : lancez-le avec OLLAMA_ORIGINS="*".');
+  if (m.includes('Failed to fetch')) return t('Réseau ou CORS bloqué.');
   if (m.startsWith('LLM_TRUNCATED')) return t('Réponse IA coupée : trop longue. Retirez une source ou relancez.');
   if (e instanceof SyntaxError) return t('Réponse IA illisible (JSON). Relancez, ou changez de modèle.') + (e.raw ? ' ' + t('Début : « {text} »', { text: e.raw.slice(0, 120) }) : '');
   return m.slice(0, 200);
@@ -261,6 +264,7 @@ renderers.offer = () => {
     <h1>${t('1 · Votre offre')}</h1>
     <p class="lead">${t('Décrivez votre produit ou service avec vos mots ; l’IA remplit la fiche, pose les questions qui manquent et mesure la maturité de l’offre. Ne rien inventer — ce qui manque est un trou à combler.')}</p>
     <div class="card soft" id="offer-bar"></div>
+    ${jinaNotice()}
 
     <div class="card">
       <h2>${t('Décrire')}</h2>
@@ -300,6 +304,7 @@ renderers.offer = () => {
       ${field('product.regulation', t('Réglementation'), { hint: t('activité réglementée dans le pays de vente ? autorisation, diplôme, assurance, normes — ou « non réglementée », vérifié'), type: 'textarea' })}
       ${field('product.constraints', t('Contraintes'), { hint: t('ton, décisions prises') })}
     </div>
+    ${jargonCard()}
 
     <div id="market-research"></div>
 
@@ -326,7 +331,8 @@ renderers.offer = () => {
   renderGuidedChat({ el: $('#offer-chat'), state: O, target: S.product, build: offerQuestionMessages, step: 'offer', onFilled: (key) => { O.reworked = [...new Set([...(O.reworked || []), key])]; O.maturity = null; S.market.comparison = null; invalidatePreparation(); }, onAnswer: regulationFromChat });
   // le pays a pu changer : le plafond suit les réponses du pays affiché
   if (O.maturityRaw) { O.maturity = withRegulation(O.maturityRaw); O.blockers = blockersFrom(O.maturity); }
-  renderMaturity(); renderRegulation();
+  renderMaturity(); renderRegulation(); bindJargonCard();
+  $('#jina-settings')?.addEventListener('click', () => go('settings'));
   mountMarket($('#market-research'), () => S, { save: persist, invalidate: invalidatePreparation, busy, toast });
   renderSourceList($('#offer-sources'), O.sources, () => { persist(); renderers.offer(); });
   $('#offer-files').onchange = (e) => addFiles(e.target.files, O.sources, () => { persist(); renderers.offer(); });
@@ -349,6 +355,7 @@ renderers.offer = () => {
     const all = [...O.sources]; if (O.profileText.trim()) all.push(notesSource(O.profileText, 'profil'));
     const r = await chatJSON(offerExtractMessages({ lang: LANG, description: O.description, sources: mergeSources(all), current: S.product }));
     const f = r.fields || {}; let filled = 0, kept = 0;
+    if (Array.isArray(r.jargon)) O.aiJargon = r.jargon.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 12);
     for (const k of Object.keys(FIELD_LABELS)) {
       const v = String(f[k] || '').trim(); if (!v) continue;
       if (!String(S.product[k] || '').trim()) { S.product[k] = v; filled++; } else if (S.product[k] !== v) kept++;
@@ -493,6 +500,49 @@ function renderGuidedChat({ el, state, target, build, step, onFilled, onAnswer }
 const MATURITY_DISCLAIMER = () => `<p class="note disclaimer" data-role="maturity-disclaimer">${t('Avis indicatif, fourni « tel quel » : le niveau de maturité et les informations réglementaires sont produits automatiquement (y compris par l’IA) et peuvent être incomplets, dépassés ou erronés. Faites-les confirmer par l’autorité compétente ou un professionnel, surtout dans un secteur ou un marché réglementé. Aucun engagement ni responsabilité de Guillermo Blanco, adp.avapmo.com ou AVApmo sur ce résultat ni sur son usage.')}</p>`;
 const regulationOpts = () => ({ code: getCountry(), geography: geoName(), uiLang: LANG });
 // Réponses par pays : une activité réglementée en Colombie ne l'est pas forcément en France.
+// ----------------------------------------------------------------------------- jargon de l'offre (contrôlé dans le code)
+/** Liste automatique (sigles, termes techniques de la fiche + ceux relevés par l'IA à l'analyse), sauf si la personne l'a modifiée. */
+const jargonAuto = () => offerJargon(S.product, S.offer.aiJargon || []);
+const jargonList = () => (S.offer.jargonEdited ? lines(S.offer.jargon || '') : jargonAuto());
+/** Les mots que le client emploie lui-même (ses notes, ses sources cochées) restent permis. */
+const clientWords = () => [S.client.company, S.client.sector, S.client.notes, S.client.decisionProcess, S.clientChat?.description, ...activeSources(S.sources).map((x) => x.text)].join('\n');
+const jargonTerms = () => withoutClientWords(jargonList(), clientWords());
+/** Avertissement sous un texte qui emploie encore le jargon de l'offre ('' sinon). */
+function jargonNote(text) {
+  const found = findJargon(text, jargonTerms());
+  return found.length ? `<div class="note jargon-warn" data-role="jargon">${t('Jargon de l’offre : {terms}. Dites-le avec les mots du client.', { terms: found.map((x) => `« ${esc(x)} »`).join(', ') })}</div>` : '';
+}
+/** Deuxième essai : l'IA réécrit seulement les textes qui emploient encore un terme interdit ; on garde la version qui en contient le moins. */
+async function scrubJargon(texts) {
+  const terms = jargonTerms(); const out = { ...texts };
+  const bad = Object.fromEntries(Object.entries(texts).filter(([, v]) => findJargon(v, terms).length));
+  if (!Object.keys(bad).length) return out;
+  const used = [...new Set(Object.values(bad).flatMap((v) => findJargon(v, terms)))];
+  try {
+    const r = await chatJSON(plainWordsMessages({ lang: LANG, texts: bad, terms: used, client: S.client }));
+    for (const [k, v] of Object.entries(bad)) if (typeof r?.[k] === 'string' && r[k].trim() && findJargon(r[k], terms).length < findJargon(v, terms).length) out[k] = r[k].trim();
+  } catch { /* l'avertissement reste affiché */ }
+  return out;
+}
+function jargonCard() {
+  const O = S.offer; const value = O.jargonEdited ? O.jargon : jargonAuto().join('\n');
+  return `<div class="card soft" id="jargon-card"><h3 style="margin-top:0">${t('Jargon de l’offre à éviter en ouverture')}</h3>
+    <p class="note">${t('Rempli automatiquement à partir de la fiche (sigles, termes techniques) ; un terme par ligne, modifiable. L’outil vérifie que l’ouverture et le message principal ne les emploient pas ; un terme que le client emploie lui-même reste permis.')}</p>
+    <textarea id="offer-jargon" rows="3" placeholder="${esc(t('Ex. : SaaS, KPI, onboarding'))}">${esc(value)}</textarea>
+    ${O.jargonEdited ? `<button class="btn ghost small" id="jargon-auto">${t('Revenir à la liste automatique')}</button>` : ''}</div>`;
+}
+function bindJargonCard() {
+  const ta = $('#offer-jargon'); if (!ta) return;
+  ta.oninput = () => { S.offer.jargon = ta.value; S.offer.jargonEdited = Boolean(ta.value.trim()); persist(); };
+  const auto = $('#jargon-auto'); if (auto) auto.onclick = () => { S.offer.jargon = ''; S.offer.jargonEdited = false; persist(); renderers.offer(); };
+}
+/** Sans clé Jina, pas de recherche web : le dire dès l'étape Offre, avec la solution de repli (coller ses sources). */
+function jinaNotice() {
+  if ((loadSettings().jinaKey || '').trim()) return '';
+  return `<div class="card warn" id="jina-notice"><b>${t('Pas de clé Jina : pas de recherche web automatique.')}</b> ${t('La recherche sur le client, les concurrents et la réglementation ne se fera pas. Ajoutez une clé dans Réglages, ou collez vos sources à la main : ici dans « Texte collé », puis avec « Coller une source à la main » aux cartes Concurrents et Client.')}
+    <button class="btn ghost small" id="jina-settings">${t('Ouvrir Réglages')}</button></div>`;
+}
+
 function regAnswers(code = getCountry()) {
   const all = (S.offer.regulationAnswers && typeof S.offer.regulationAnswers.sector !== 'string') ? S.offer.regulationAnswers : (S.offer.regulationAnswers = {});
   return (all[code] ||= { sector: '', docs: '' });
@@ -500,10 +550,21 @@ function regAnswers(code = getCountry()) {
 const regSearched = () => Boolean(S.offer.regulationSearch?.results?.length) && S.offer.regulationSearch.country === getCountry();
 // Proposition après recherche, pour le pays affiché : ses exigences sourcées (URL trouvée) sont les seules preuves qui plafonnent sans réponse.
 const regProposal = () => (S.offer.regulationSearch?.country === getCountry() ? S.offer.regulationSearch.proposal : null);
-const regState = () => regulationStatus(S.product, { aiRegulated: S.offer.maturityRaw?.regulation?.regulated === true, searched: regSearched(), answers: regAnswers(), proposal: regProposal() });
+const regState = () => regulationStatus(S.product, { aiRegulated: S.offer.maturityRaw?.regulation?.regulated === true, searched: regSearched(), answers: regAnswers(), proposal: regProposal(), domain: S.offer.regulationDomain || '' });
+// Secteurs que l'outil sait repérer (lib/regulation.js), affichés pour que la personne corrige une mauvaise déduction.
+const DOMAIN_LABELS = () => ({ health: t('Santé, soins'), finance: t('Finance, assurance, comptabilité'), food: t('Alimentation, restauration, boissons, cosmétiques'), education: t('Enseignement, formation, accueil d’enfants'), sport: t('Sport'), construction: t('Bâtiment, travaux'), transport: t('Transport, livraison'), legal: t('Juridique, immobilier'), data: t('Données personnelles, sécurité'), other: t('Autre activité encadrée (tourisme, énergie, déchets, animaux…)') });
+function sectorLine(R) {
+  const labels = DOMAIN_LABELS(); const auto = detectDomains(S.product);
+  const current = R.domain || (auto[0] || 'none');
+  const deduced = auto.length ? auto.map((d) => labels[d]).join(', ') : t('aucun secteur réglementé');
+  const words = R.hints.map((h) => `« ${esc(h.word)} »`).join(', ');
+  return `<div class="note" data-role="reg-sector-line"><label>${t('Secteur déduit de la fiche : {sector}', { sector: esc(deduced) })}${words && !R.domain ? ` (${words})` : ''}. ${t('Corriger :')}
+    <select id="reg-domain" style="width:auto;display:inline-block;max-width:100%">${[['none', auto.length ? t('Aucun secteur réglementé (mauvaise déduction)') : t('Aucun secteur réglementé')], ...Object.entries(labels)].map(([k, l]) => `<option value="${k}" ${k === current ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    ${R.domain ? ` <button class="btn ghost small" id="reg-domain-auto">${t('Revenir à la déduction')}</button>` : ''}</div>`;
+}
 function withRegulation(raw) {
   const country = marketLabel();
-  return applyRegulation({ ...raw }, S.product, { searched: regSearched(), answers: regAnswers(), proposal: regProposal(), gaps: {
+  return applyRegulation({ ...raw }, S.product, { searched: regSearched(), answers: regAnswers(), proposal: regProposal(), domain: S.offer.regulationDomain || '', gaps: {
     sourced: { why: t('La recherche cite des exigences pour cette activité ({country}) : vendre sans les connaître expose à une interdiction ou une sanction.', { country }), fix: t('Lisez les sources citées et répondez aux questions « Réglementation ».') },
     not_ready: { why: t('Activité réglementée sans les documents exigés : impossible de vendre en règle pour l’instant.'), fix: t('Obtenez les documents ou certifications exigés ({country}) avant de vendre.', { country }) },
   } });
@@ -544,6 +605,7 @@ function regulationBlock() {
   const results = RS?.results?.length ? `<details><summary>${t('{n} résultat(s) de recherche', { n: RS.results.length })}</summary><ul class="plain">${RS.results.map((x) => `<li><a href="${esc(x.source)}" target="_blank" rel="noopener">${esc(x.title || x.source)}</a></li>`).join('')}</ul></details>` : '';
   return `<div class="card ${R.cap ? 'warn' : 'soft'}" id="regulation-card" data-status="${esc(R.status)}">
     <b>${t('Réglementation ({country})', { country })}</b> ${head}
+    ${sectorLine(R)}
     <p style="margin:8px 0 2px">${t('Savez-vous si votre produit ou service relève d’un secteur ou d’un marché réglementé ?')}</p>
     ${radios('reg-sector', A.sector, [['yes', t('Oui')], ['no', t('Non')], ['unknown', t('Je ne sais pas')]])}
     ${A.from ? `<div class="note" data-role="reg-from">${t('Coché d’après votre réponse : « {answer} ». Corrigez si besoin.', { answer: esc(A.from) })}</div>` : ''}
@@ -585,6 +647,9 @@ function renderRegulation() {
     A.docs = r.value; A.from = ''; rerateRegulation(); if (r.value === 'no') proposeRegulation($('#regulation-search'));
   }; });
   const search = $('#regulation-search', el); if (search) search.onclick = (e) => proposeRegulation(e.target);
+  const dom = $('#reg-domain', el);
+  if (dom) dom.onchange = () => { const auto = detectDomains(S.product)[0] || 'none'; S.offer.regulationDomain = dom.value === auto ? '' : dom.value; rerateRegulation(); };
+  $('#reg-domain-auto', el)?.addEventListener('click', () => { S.offer.regulationDomain = ''; rerateRegulation(); });
   const use = $('#regulation-use', el);
   if (use) use.onclick = () => { S.product.regulation = S.offer.regulationSearch.proposal.field_value; S.offer.reworked = [...new Set([...(S.offer.reworked || []), 'regulation'])]; rerateRegulation(); toast(t('Champ « Réglementation » rempli : vérifiez-le.')); };
 }
@@ -713,9 +778,9 @@ renderers.client = () => {
     const snapshot = () => JSON.stringify([S.client, S.product, S.sources, S.market]);
     const fingerprint = snapshot();
     const market = S.market.comparison ? { ...S.market.comparison, sources: activeSources(S.market.sources).map(s => ({ id: sourceId(s), url: s.source, date: s.publishedAt || '', retrievedAt: s.retrievedAt })) } : null;
-    const result = await chatJSON(clientBriefMessages({ lang: LANG, product: S.product, client: clientView(), sources: mergeSources(all), history, market }));
+    const result = await chatJSON(clientBriefMessages({ lang: LANG, product: S.product, client: clientView(), sources: mergeSources(all), history, market, jargon: jargonTerms() }));
     if (S !== state || snapshot() !== fingerprint) return;
-    S.brief = groundBrief(result, all, !!history); persist(); markDone(); if (S.step !== 'client') return;
+    S.brief = groundBrief(result, all, !!history, S.product); persist(); markDone(); if (S.step !== 'client') return;
     renderBrief();
   });
 };
@@ -775,15 +840,15 @@ function renderBrief() {
   const b = S.brief; if (!b) { el.innerHTML = ''; return; }
   const evidence = [...S.sources, notesSource(S.client.notes || ''), { id: 'client', source: t('Saisie utilisateur'), kind: 'notes', text: t('Client') }, { id: 'history', source: t('Historique local (à reconfirmer)'), kind: 'history', text: t('Historique') }];
   const li = (arr) => (Array.isArray(arr) ? arr : []).map(x => `<li>${typeof x === 'string' ? esc(x) : `${esc(x.fact)} ${x.date ? esc(x.date) : ''} — ${citations(x.source_ids, evidence)}`}</li>`).join('');
+  const problems = splitProblems(b.likely_problems); const known = problems.filter((p) => p.basis === 'known'); const assumed = problems.filter((p) => p.basis !== 'known');
   el.innerHTML = `
     <div class="card">
       <h2>${t('Fiche client')}</h2>
       <p><b>${t('Entreprise.')}</b> ${esc(b.company_summary)}</p>
       <p><b>${contacts().length > 1 ? t('Interlocuteurs.') : t('Interlocuteur·rice.')}</b> ${esc(b.contact_summary)}</p>
       <p><b>${t('Enjeu.')}</b> ${esc(b.stakes)}</p>
-      <h3>${t('Problèmes possibles à vérifier')}</h3><ul class="plain">${li(b.likely_problems)}</ul>
-      <div class="grid"><div><h3>${t('Faits (sourcés)')}</h3><ul class="plain">${li(b.facts)}</ul></div>
-      <div><h3>${t('Hypothèses à vérifier')}</h3><ul class="plain">${li(b.assumptions)}</ul></div></div>
+      <div class="grid" id="known-assumed"><div data-role="known"><h3>${t('Ce qu’on sait du client (sources citées)')}</h3><ul class="plain">${known.map((p) => `<li><b>${esc(p.problem)}</b> — ${citations(p.source_ids, evidence)}</li>`).join('')}${li(b.facts)}</ul>${!known.length && !(b.facts || []).length ? `<p class="note">${t('Rien de sourcé pour l’instant : tout ce qui suit est à vérifier.')}</p>` : ''}</div>
+      <div data-role="assumed"><h3>${t('Ce qu’on suppose — à vérifier en rendez-vous')}</h3><ul class="plain">${assumed.map((p) => `<li>${esc(p.problem)}${p.fromOffer ? ` <small class="muted">${t('(reprend un argument de votre offre, pas un constat chez ce client)')}</small>` : ''}${p.check ? `<br><i>→ ${esc(p.check)}</i>` : ''}</li>`).join('')}${li(b.assumptions)}</ul></div></div>
       ${(b.participants || []).map(p => `<div class="card soft"><h3>${esc(p.name)}</h3><p>${esc(p.documented_role)} — ${esc(p.identity_check)}</p><p>${t('À explorer :')} ${esc(p.hypothesis)}</p><p><b>${t('Question :')}</b> ${esc(p.question)}</p><p class="note">${citations(p.source_ids, evidence)}</p></div>`).join('')}
       ${(b.signals || []).map(s => `<p><b>${esc(s.fact)}</b><br>${esc(s.relevance)}<br>${t('Question :')} ${esc(s.question)}<br>${citations(s.source_ids, evidence)}</p>`).join('')}
       ${(b.competitive_context || []).length ? `<h3>${t('Comparaisons à préparer')}</h3><ul>${li(b.competitive_context)}</ul>` : ''}
@@ -819,17 +884,20 @@ renderers.persona = () => {
     <div class="card soft" style="margin-top:16px">
       <h3>${t('Message principal')}${multi ? ` <span class="muted">${t('(pour {name}, qui décide)', { name: esc(contactLabel(cs.find((c) => c.weight === 'decide') || cs[0], 0)) })}</span>` : ''} <span class="muted">(${t('top 3 :')} <span id="top3"></span>)</span></h3>
       <textarea data-bind="persona.main_message" class="main-message" placeholder="${multi ? t('1 à 2 phrases, bâties sur les 3 motivations les plus fortes de la personne qui décide, sans contredire les autres') : t('1 à 2 phrases, bâties sur les 3 motivations les plus fortes')}"></textarea>
+      <div id="main-message-jargon">${jargonNote(P.main_message)}</div>
     </div>
     ${(P.gaps || []).length ? `<div class="card"><h3>${t('Ce qui manque à la fiche offre pour ce client')}</h3><ul class="plain">${P.gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul><p class="note">${t('Complétez l’offre (étape 1) puis relancez : rien de ceci ne sera inventé.')}</p></div>` : ''}
     <div class="actions"><button class="btn" id="next">${t('Passer à l’étape SIMAC')}</button></div>`;
   bindInputs($('#main'), P, 'persona');
+  $('.main-message').addEventListener('input', () => { $('#main-message-jargon').innerHTML = jargonNote(P.main_message); });
   renderSoncas();
   $$('#people-tabs button').forEach((b) => (b.onclick = () => { P.current = +b.dataset.p; persist(); renderers.persona(); }));
   $('#ai').onclick = (e) => busy(e.target, async () => {
     if (!S.brief) return toast(t('Générez d’abord la fiche client (étape 2).'));
     syncPeople();
     const mine = userInput(P.people, S.client.contacts.map((c, i) => contactLabel(c, i)));
-    const r = await chatJSON(soncasMessages({ lang: LANG, product: S.product, client: clientView(), brief: S.brief, history: historyFor(), mine }));
+    const r = await chatJSON(soncasMessages({ lang: LANG, product: S.product, client: clientView(), brief: S.brief, history: historyFor(), mine, jargon: jargonTerms() }));
+    if (r.main_message) r.main_message = (await scrubJargon({ main_message: String(r.main_message) })).main_message;
     const people = Array.isArray(r.people) ? r.people : [{ scores: r.scores, rationale: r.rationale, arguments: r.arguments }];
     S.client.contacts.forEach((c, i) => {
       const src = people[i] || people[0] || {};
@@ -917,10 +985,13 @@ renderers.simac = () => {
     <div class="grid">
       ${field('objective.primary', t('Objectif du rendez-vous'), { placeholder: t('Ex. : accord pour un essai sur 3 RDV') })}
       ${field('objective.fallback', t('Objectif de repli'), { placeholder: t('Ex. : RDV avec le décideur daté') })}
+      ${field('objective.priority', t('Objection prioritaire'), { hint: t('celle qui compte le plus, avec ses mots exacts ; réponse en quatre temps'), type: 'textarea', full: true, placeholder: t('Ex. : Pourquoi travailler avec vous, qui appartenez à un groupe concurrent ?') })}
+      ${lines(S.product.objections).length ? `<div class="full"><select id="priority-pick" aria-label="${esc(t('Choisir parmi les objections attendues de l’offre'))}"><option value="">${t('— choisir parmi les objections attendues de l’offre —')}</option>${lines(S.product.objections).slice(0, 12).map((o) => `<option>${esc(o)}</option>`).join('')}</select></div>` : ''}
     </div>
     <div class="actions"><button class="btn" id="ai">${t('Rédiger le SIMAC avec l’IA')}</button></div>
     <div id="simac-out"></div>`;
   bindInputs($('#main'), S.objective, 'objective');
+  $('#priority-pick')?.addEventListener('change', (e) => { if (!e.target.value) return; S.objective.priority = e.target.value; $('[data-bind="objective.priority"]').value = e.target.value; persist(); });
   renderSimac();
   $('#ai').onclick = (e) => busy(e.target, async () => {
     if (!S.brief) return toast(t('Générez d’abord la fiche client (étape 2).'));
@@ -931,9 +1002,13 @@ renderers.simac = () => {
       const args = (k) => { const n = (own.args[k] || []).length; return withMine(own, P.arguments, k).slice(0, n + 2); };
       return { name: contactLabel(c, i), role: c.role, weight: c.weight, scores: P.scores, top3: t3.map(label), arguments: Object.fromEntries(t3.map((k) => [label(k), args(k)])), ...(Object.keys(observations).length ? { observations } : {}) }; });
     const persona = { people, main_message: S.persona.main_message, tensions: S.persona.tensions || [] };
-    const simac = await chatJSON(simacMessages({ lang: LANG, product: S.product, client: clientView(), brief: S.brief, persona, objective: S.objective, market: S.market.comparison ? { comparison: S.market.comparison, sources: mergeSources(S.market.sources) } : null }));
+    const simac = await chatJSON(simacMessages({ lang: LANG, product: S.product, client: clientView(), brief: S.brief, persona, objective: S.objective, market: S.market.comparison ? { comparison: S.market.comparison, sources: mergeSources(S.market.sources) } : null, jargon: jargonTerms(), priority: S.objective.priority }));
     simac.objections = tagObjections(simac.objections, objectionSources()); // provenance vérifiée sur les textes saisis
-    S.simac = simac; persist(); markDone(); if (S.step === 'simac') renderSimac();
+    if (simac.opening) simac.opening = (await scrubJargon({ opening: String(simac.opening) })).opening;
+    S.simac = simac; applyPriority();
+    // objection prioritaire incomplète ou reformulée : un seul essai ciblé, puis l'avertissement reste
+    if (S.simac.priorityCheck && !S.simac.priorityCheck.ok) await reworkPriority(null, persona);
+    persist(); markDone(); if (S.step === 'simac') renderSimac();
   });
 };
 // Provenance des objections : ce que l'on sait de CE client, ce qui a été entendu ailleurs, la fiche offre.
@@ -948,6 +1023,35 @@ function objectionSources() {
     offerTexts: [S.product.objections],
   };
 }
+/** Persona passé au SIMAC (motivations fortes, arguments, message principal). */
+function simacPersona() {
+  return { people: S.client.contacts.map((c, i) => ({ name: contactLabel(c, i), role: c.role, weight: c.weight, top3: top3(S.persona.people[i]?.scores || {}).map(label) })), main_message: S.persona.main_message };
+}
+/** Remet l'objection prioritaire en tête et contrôle ses quatre temps (lib/guards.js). */
+function applyPriority() {
+  if (!S.simac) return;
+  const c = checkPriority(S.simac.objections, S.objective.priority);
+  S.simac.objections = c.objections; S.simac.priorityCheck = c.priority;
+}
+/** Retravaille seulement l'objection prioritaire (case cochée, ou réponse incomplète). */
+async function reworkPriority(btn, persona = simacPersona()) {
+  const run = async () => {
+    if (!S.objective.priority?.trim() || !S.simac) return;
+    const r = await chatJSON(priorityObjectionMessages({ lang: LANG, product: S.product, client: clientView(), brief: S.brief, persona, priority: S.objective.priority }));
+    const rest = (S.simac.objections || []).filter((o) => !o.priority);
+    S.simac.objections = [{ ...r, priority: true, response: '' }, ...rest];
+    if (r.gap) S.simac.gaps = [...new Set([...(S.simac.gaps || []), String(r.gap)])];
+    applyPriority(); persist();
+  };
+  if (!btn) return run().catch((err) => toast(friendlyError(err), 6000));
+  return busy(btn, async () => { await run(); if (S.step === 'simac') renderSimac(); });
+}
+const PRIORITY_STEPS = () => [['welcome', t('Accueillir')], ['dig', t('Creuser')], ['answer', t('Répondre')], ['relaunch', t('Relancer')]];
+function priorityCell(o) {
+  const C = S.simac.priorityCheck;
+  const warn = C && !C.ok ? `<div class="note jargon-warn" data-role="priority-warn">${[C.missing.length ? t('Il manque : {steps}.', { steps: PRIORITY_STEPS().filter(([k]) => C.missing.includes(k)).map(([, l]) => l).join(', ') }) : '', !C.quoted ? t('L’accueil ne reprend pas ses mots exacts.') : ''].filter(Boolean).join(' ')} <button class="btn ghost small" data-role="priority-rework">${t('Retravailler cette réponse')}</button></div>` : '';
+  return `<ol class="plain priority-steps">${PRIORITY_STEPS().map(([k, l]) => `<li><b>${l} :</b> ${esc(o.steps?.[k] || '')}</li>`).join('')}</ol>${warn}`;
+}
 function renderSimac() {
   const el = $('#simac-out'); const M = S.simac;
   if (!M) { el.innerHTML = `<p class="note">${t('Aucun déroulé pour l’instant. Sans IA, vous pouvez créer un canevas vide.')}</p><button class="btn ghost small" id="blank-simac">${t('Canevas vide')}</button>`;
@@ -956,7 +1060,7 @@ function renderSimac() {
   const list = (k, arr) => `<textarea data-k="${k}" data-list rows="${Math.max(3, (arr || []).length + 1)}">${esc((arr || []).join('\n'))}</textarea><div class="note">${t('Une ligne par élément.')}</div>`;
   el.innerHTML = `
     <div class="card">
-      <div class="simac-block"><div class="k">${t('Ouverture (20 premières secondes)')}</div>${ta('opening', M.opening)}</div>
+      <div class="simac-block"><div class="k">${t('Ouverture (20 premières secondes)')}</div>${ta('opening', M.opening)}<div id="opening-jargon">${jargonNote(M.opening)}</div></div>
       <div class="simac-block" data-l="S"><div class="k">${t('Situation')}</div>${ta('situation', M.situation)}</div>
       <div class="simac-block" data-l="I"><div class="k">${t('Idée')}</div>${ta('idea', M.idea)}</div>
       <div class="simac-block" data-l="M"><div class="k">${t('Mécanisme — prix en dernier')}</div>${list('mechanism', M.mechanism)}</div>
@@ -965,8 +1069,9 @@ function renderSimac() {
     </div>
     <div class="card">
       <h2>${t('Objections probables')}</h2>
+      <p class="note">${t('Cochez « Prioritaire » sur l’objection qui compte le plus : sa réponse est retravaillée en quatre temps, avec ses mots.')}</p>
       <table><thead><tr>${contacts().length > 1 ? `<th style="width:14%">${t('Qui')}</th>` : ''}<th style="width:33%">${t('Objection')}</th><th>${t('Accueillir → creuser → répondre → relancer')}</th></tr></thead>
-      <tbody>${(M.objections || []).map((o) => `<tr>${contacts().length > 1 ? `<td><small>${esc(o.who || '')}</small></td>` : ''}<td>${esc(o.objection)}${originTag(o)}</td><td>${esc(o.response)}</td></tr>`).join('') || `<tr><td colspan="${contacts().length > 1 ? 3 : 2}" class="note">—</td></tr>`}</tbody></table>
+      <tbody>${(M.objections || []).map((o, i) => `<tr class="${o.priority ? 'priority' : ''}" data-objection="${i}">${contacts().length > 1 ? `<td><small>${esc(o.who || '')}</small></td>` : ''}<td>${esc(o.objection)}${originTag(o)}<br><label class="reg-opt"><input type="checkbox" data-role="priority" ${o.priority ? 'checked' : ''}> ${t('Prioritaire')}</label></td><td>${o.priority ? priorityCell(o) : esc(o.response)}</td></tr>`).join('') || `<tr><td colspan="${contacts().length > 1 ? 3 : 2}" class="note">—</td></tr>`}</tbody></table>
       ${(M.mistakes_watch || []).length ? `<h3>${t('Erreurs à surveiller dans ce RDV')}</h3><ul class="plain">${M.mistakes_watch.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
     </div>
     ${(M.gaps || []).length ? `<div class="card"><h3>${t('Ce que la fiche offre ne permet pas de dire')}</h3><ul class="plain">${M.gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul><p class="note">${t('Rien n’a été inventé pour combler ces points : complétez l’offre (étape 1) et relancez.')}</p></div>` : ''}
@@ -978,7 +1083,14 @@ function renderSimac() {
     </div>`;
   $$('textarea[data-k]', el).forEach((area) => area.addEventListener('input', () => {
     M[area.dataset.k] = area.hasAttribute('data-list') ? area.value.split('\n').map((x) => x.trim()).filter(Boolean) : area.value; persist();
+    if (area.dataset.k === 'opening') $('#opening-jargon').innerHTML = jargonNote(M.opening);
   }));
+  $$('input[data-role="priority"]', el).forEach((box) => (box.onchange = () => {
+    const o = M.objections[+box.closest('tr').dataset.objection];
+    if (box.checked) { S.objective.priority = o.objection; const f = $('[data-bind="objective.priority"]'); if (f) f.value = o.objection; applyPriority(); persist(); renderSimac(); reworkPriority($('#ai')); }
+    else { S.objective.priority = ''; const f = $('[data-bind="objective.priority"]'); if (f) f.value = ''; applyPriority(); persist(); renderSimac(); }
+  }));
+  $('[data-role="priority-rework"]', el)?.addEventListener('click', (e) => reworkPriority(e.currentTarget));
   $('#print').onclick = () => window.print();
   $('#copy').onclick = () => navigator.clipboard.writeText(simacText()).then(() => toast(t('Script copié.')));
   $('#next').onclick = () => go('followup');
@@ -988,7 +1100,7 @@ function simacText() {
   return [`${t('RDV')} ${S.client.company} — ${contacts().map((c, i) => `${contactLabel(c, i)} (${c.role || WEIGHTS[c.weight] || ''})`).join(', ')} — ${S.date}`, t('Objectif : {primary} (repli : {fallback})', { primary: S.objective.primary, fallback: S.objective.fallback }),
     t('Message principal : {message}', { message: S.persona.main_message }), ...((S.persona.tensions || []).length ? [t('Tensions : {list}', { list: S.persona.tensions.join(' / ') })] : []), '', `${t('OUVERTURE')}\n${M.opening || ''}`, `${t('SITUATION')}\n${M.situation || ''}`, `${t('IDÉE')}\n${M.idea || ''}`,
     `${t('MÉCANISME')}\n${(M.mechanism || []).map((x, i) => `${i + 1}. ${x}`).join('\n')}`, `${t('AVANTAGES')}\n${(M.advantages || []).map((x) => `- ${x}`).join('\n')}`,
-    `${t('CONCLUSION')}\n${M.conclusion || ''}`, '', t('OBJECTIONS'), ...(M.objections || []).map((o) => `- ${o.who ? `[${o.who}] ` : ''}${o.objection}${o.source ? ` (${originLabel(o.source)})` : ''}\n  → ${o.response}`)].join('\n');
+    `${t('CONCLUSION')}\n${M.conclusion || ''}`, '', t('OBJECTIONS'), ...(M.objections || []).map((o) => `- ${o.priority ? `[${t('Prioritaire')}] ` : ''}${o.who ? `[${o.who}] ` : ''}${o.objection}${o.source ? ` (${originLabel(o.source)})` : ''}\n  → ${o.priority ? PRIORITY_STEPS().map(([k, l]) => `${l} : ${o.steps?.[k] || ''}`).join('\n  → ') : o.response}`)].join('\n');
 }
 
 // ----------------------------------------------------------------------------- 5. SUIVI
@@ -1289,6 +1401,10 @@ renderers.settings = () => {
       <div><label>${t('Modèle')} <small>— ${t('vide = défaut')}</small></label><input id="model" list="model-list" value="${esc(s.model)}" placeholder="${esc(PROVIDERS[s.provider]?.model || '')}"><datalist id="model-list"></datalist>
         <button class="btn ghost small" id="models" style="margin-top:6px">${t('Lister les modèles')}</button> <small class="muted" id="models-note">${t('les noms changent souvent : vérifiez ici en cas d\'erreur « modèle introuvable »')}</small></div>
       <div><label>${t('URL de base')} <small>— ${t('vide = défaut')}</small></label><input id="baseUrl" value="${esc(s.baseUrl)}" placeholder="${esc(PROVIDERS[s.provider]?.baseUrl || '')}"></div>
+      <div class="full" id="ollama-opts" ${s.provider === 'ollama' ? '' : 'hidden'}>
+        <label class="reg-opt"><input type="checkbox" id="noThink" ${s.noThink ? 'checked' : ''}> ${t('Sans réflexion (beaucoup plus rapide avec les modèles qui réfléchissent : Gemma, Qwen, DeepSeek…)')}</label>
+        <p class="note">${t('Ollama refuse le site (erreur 403 ou « CORS ») ? Ajoutez {origin} à <code>OLLAMA_ORIGINS</code>. Dans un terminal : <code>OLLAMA_ORIGINS="{origin}" ollama serve</code>. Sur Mac, si Ollama tourne en application ou en service, la variable se règle dans le service, pas dans le terminal : <code>launchctl setenv OLLAMA_ORIGINS "{origin}"</code>, puis quittez et relancez Ollama.', { origin: 'https://simac.avapmo.com' })}</p>
+      </div>
       <div class="full"><label>${t('Clé Jina (requise pour la recherche web)')} <small>— ${t('lecture de pages sans clé à faible volume ; recherche avec clé et crédits sur')} <a href="https://jina.ai/reader" target="_blank" rel="noopener" aria-label="${t('{site} (nouvel onglet)', { site: 'jina.ai' })}">jina.ai</a></small></label><input id="jinaKey" type="password" value="${esc(s.jinaKey || '')}" autocomplete="off"></div>
     </div>
     <div class="actions"><button class="btn" id="save">${t('Enregistrer')}</button><button class="btn ghost" id="test">${t('Tester')}</button></div></div>
@@ -1300,7 +1416,7 @@ renderers.settings = () => {
         <li><b>Mistral</b> — ${t('plan « Experiment » gratuit, modèles français :')} <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener" aria-label="${t('{site} (nouvel onglet)', { site: 'console.mistral.ai' })}">console.mistral.ai</a></li>
         <li><b>OpenRouter</b> — ${t('modèles suffixés <code>:free</code> :')} <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" aria-label="${t('{site} (nouvel onglet)', { site: 'openrouter.ai/keys' })}">openrouter.ai/keys</a></li>
         <li><b>Claude (Anthropic)</b> — ${t('payant, à l’usage (quelques centimes par rendez-vous), données non utilisées pour l’entraînement :')} <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener" aria-label="${t('{site} (nouvel onglet)', { site: 'console.anthropic.com' })}">console.anthropic.com</a> — ${t('le choix « Travailler » ci-dessous.')}</li>
-        <li><b>Ollama</b> — ${t('100 % local, sans clé. Lancez <code>OLLAMA_ORIGINS="*" ollama serve</code> puis <code>ollama pull llama3.1</code>.')}</li>
+        <li><b>Ollama</b> — ${t('100 % local, sans clé. Lancez <code>OLLAMA_ORIGINS="{origin}" ollama serve</code> puis <code>ollama pull llama3.1</code> (sur Mac avec l’application : voir l’aide sous « Fournisseur » une fois Ollama choisi).', { origin: 'https://simac.avapmo.com' })}</li>
         <li><b>${t('Mode démo')}</b> — ${t('génération IA sans réseau ; les boutons de recherche contactent les sources publiques.')}</li>
       </ul>
       <h3>${t('Limites de la version gratuite')}</h3>
@@ -1315,9 +1431,9 @@ renderers.settings = () => {
       <p class="note">${t('Les quotas gratuits évoluent ; en cas d’erreur 429, changez de fournisseur. Vos données de rendez-vous restent dans ce navigateur (voir Historique pour l’export CSV).')}</p>
     </div>`;
   const keyhelp = () => { const p = PROVIDERS[$('#provider').value]; $('#keyhelp').innerHTML = p.needsKey ? `— <a href="${p.keyUrl}" target="_blank" rel="noopener" aria-label="${t('Obtenir une clé (nouvel onglet)')}">${t('obtenir')}</a>` : `— ${t('non requise')}`; $('#model').placeholder = p.model; $('#baseUrl').placeholder = p.baseUrl; };
-  keyhelp(); $('#provider').onchange = keyhelp;
+  keyhelp(); $('#provider').onchange = () => { keyhelp(); $('#ollama-opts').hidden = $('#provider').value !== 'ollama'; };
   renderManagedInterest();
-  const read = () => ({ provider: $('#provider').value, apiKey: $('#apiKey').value.trim(), model: $('#model').value.trim(), baseUrl: $('#baseUrl').value.trim(), jinaKey: $('#jinaKey').value.trim() });
+  const read = () => ({ provider: $('#provider').value, apiKey: $('#apiKey').value.trim(), model: $('#model').value.trim(), baseUrl: $('#baseUrl').value.trim(), jinaKey: $('#jinaKey').value.trim(), noThink: $('#noThink').checked });
   $('#save').onclick = () => { saveSettings(read()); markDone(); toast(t('Réglages enregistrés.')); };
   $('#models').onclick = (e) => busy(e.target, async () => {
     saveSettings(read());
@@ -1450,7 +1566,7 @@ const printViews = {
       <div class="pgrid">${P.row(t('Entreprise'), C.company)}${P.row(t('Secteur'), C.sector)}${P.row(t('Commune / pays'), C.location)}${P.row(t('Format du rendez-vous'), C.meetingFormat)}
         ${P.row(t('Interlocuteurs'), contacts().map((c, i) => `${contactLabel(c, i)} — ${c.role || ''} (${WEIGHTS[c.weight] || ''})`).join('\n'))}${P.row(t('Processus de décision'), C.decisionProcess)}${P.row(t('Site web'), C.website)}</div>
       ${b ? `<h2>${t('Fiche client')}</h2><p><b>${t('Entreprise.')}</b> ${esc(b.company_summary || '')}</p><p><b>${t('Interlocuteurs.')}</b> ${esc(b.contact_summary || '')}</p><p><b>${t('Enjeu.')}</b> ${esc(b.stakes || '')}</p>
-        <div class="pgrid"><div><b>${t('Problèmes possibles à vérifier')}</b>${P.ul(b.likely_problems)}</div><div><b>${t('Faits (sourcés)')}</b>${P.ul(b.facts)}</div><div><b>${t('Hypothèses à vérifier')}</b>${P.ul(b.assumptions)}</div><div><b>${t('Questions de découverte')}</b>${P.ul(b.questions_to_ask)}</div></div>
+        <div class="pgrid"><div><b>${t('Ce qu’on sait du client (sources citées)')}</b>${P.ul([...splitProblems(b.likely_problems).filter((p) => p.basis === 'known').map((p) => p.problem), ...(b.facts || [])])}</div><div><b>${t('Ce qu’on suppose — à vérifier en rendez-vous')}</b>${P.ul([...splitProblems(b.likely_problems).filter((p) => p.basis !== 'known').map((p) => p.problem + (p.check ? ` → ${p.check}` : '')), ...(b.assumptions || [])])}</div><div><b>${t('Questions de découverte')}</b>${P.ul(b.questions_to_ask)}</div></div>
         ${(b.participants || []).map((p) => `<p><b>${esc(p.name)}</b> — ${esc(p.documented_role || '')}. ${t('À explorer :')} ${esc(p.hypothesis || '')}. <i>${t('Question :')} ${esc(p.question || '')}</i></p>`).join('')}
         ${b.preparation ? `<h3>${C.preparationMode === 'email' ? t('Email de prise de contact') : t('Ouverture du rendez-vous')}</h3><p>${P.text(b.preparation.opening)}</p>${C.preparationMode === 'email' ? `<p><b>${t('Objet :')}</b> ${esc(b.preparation.email_subject || '')}</p><p>${P.text(b.preparation.email_body)}</p>` : ''}` : ''}` : `<p class="note">${t('Fiche client non générée.')}</p>`}`;
   },
@@ -1473,7 +1589,7 @@ const printViews = {
       ${P.row(t('Mécanisme — prix en dernier'), (M.mechanism || []).map((x, i) => `${i + 1}. ${x}`).join('\n'))}
       ${P.row(t('Avantages — chacun reformule un besoin'), (M.advantages || []).map((x) => `– ${x}`).join('\n'))}
       ${P.row(t('Conclusion — question, deux options, étape suivante'), M.conclusion)}
-      ${(M.objections || []).length ? `<h2>${t('Objections probables')}</h2><table class="ptable"><thead><tr>${multi ? `<th>${t('Qui')}</th>` : ''}<th>${t('Objection')}</th><th>${t('Accueillir → creuser → répondre → relancer')}</th></tr></thead><tbody>${M.objections.map((o) => `<tr>${multi ? `<td>${esc(o.who || '')}</td>` : ''}<td>${esc(o.objection)}${originTag(o)}</td><td>${esc(o.response)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${(M.objections || []).length ? `<h2>${t('Objections probables')}</h2><table class="ptable"><thead><tr>${multi ? `<th>${t('Qui')}</th>` : ''}<th>${t('Objection')}</th><th>${t('Accueillir → creuser → répondre → relancer')}</th></tr></thead><tbody>${M.objections.map((o) => `<tr>${multi ? `<td>${esc(o.who || '')}</td>` : ''}<td>${o.priority ? `<b>${t('Prioritaire')}</b><br>` : ''}${esc(o.objection)}${originTag(o)}</td><td>${o.priority ? PRIORITY_STEPS().map(([k, l]) => `<b>${l} :</b> ${esc(o.steps?.[k] || '')}`).join('<br>') : esc(o.response)}</td></tr>`).join('')}</tbody></table>` : ''}
       ${(M.mistakes_watch || []).length ? `<h3>${t('Erreurs à surveiller')}</h3>${P.ul(M.mistakes_watch)}` : ''}
       <p class="note">${t('Avant d’entrer, connaissez votre plancher et listez les leviers qui ne sont pas des remises. Ne repartez jamais sans une date et le nom du décideur.')}</p>`;
   },

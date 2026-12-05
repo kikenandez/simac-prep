@@ -11,7 +11,7 @@
 
 `research.js` contient les adaptateurs `searchCompanies`, `companySource`, `fetchNotices`, `searchWeb`, `readUrl`. `research-ui.js` gère les panneaux de marché et d’identification/recherche du client. Les appels sont directs depuis le navigateur ; aucun proxy ni secret partagé.
 
-- Recherche d’entreprises : `/search?q=…&per_page=5`, nom + commune ou SIREN/SIRET. Choix explicite du SIRET, pas de sélection automatique du premier résultat. Les dates de naissance des dirigeants ne sont pas conservées. Effectifs et finances indiquent leur année et concernent l’unité légale.
+- Recherche d’entreprises : `/search?q=…&per_page=20`, nom, sigle ou enseigne (+ commune, retirée si rien n’est trouvé) ou SIREN/SIRET. Classement dans le code (`rankCompanies`) : nom d’usage exact d’abord, puis taille (GE, ETI, PME), puis entreprise active ; 5 entreprises affichées. Choix explicite du SIRET, pas de sélection automatique du premier résultat. Les dates de naissance des dirigeants ne sont pas conservées. Effectifs et finances indiquent leur année et concernent l’unité légale.
 - BODACC : Explore v2.1, dataset `annonces-commerciales`, filtre SIREN exact et date, maximum 10 annonces sur 24 mois. Une absence de résultats n’est pas un jugement sur l’entreprise. Une erreur ne supprime pas les résultats précédents.
 - Jina : Reader sans clé à faible volume ; Search nécessite une clé personnelle et des crédits. Les recherches commencent par le marché français, modifiable. Les recherches client ciblent séparément société et personnes ; les extraits web nécessitent une sélection manuelle. Pappers est exclu des requêtes et résultats, et bloqué à la lecture directe.
 - Timeout réseau 20 s ; cache mémoire des API officielles 15 min, limité à 50 entrées ; actualisation explicite contourne le cache. Maximum 40 sources par collection ; 6 000 caractères par source, contexte de sources limité à 60 000 caractères. Aucun cache partagé ou serveur.
@@ -22,6 +22,16 @@
 - URL rendues : seulement http/https sans identifiants ; textes échappés. Les prompts traitent les documents comme des données, pas des instructions. Pas d’inférence de motivations SONCAS ou de pouvoir d’achat depuis un titre public.
 
 Les API Recherche d’entreprises et BODACC ont répondu sans clé avec CORS ouvert lors des vérifications du 8 octobre 2026. Disponibilité, quotas et conditions des fournisseurs peuvent évoluer. Références : [Recherche d’entreprises](https://recherche-entreprises.api.gouv.fr/docs/), [BODACC](https://www.bodacc.fr/explore/dataset/annonces-commerciales/api/), [Jina](https://jina.ai/reader/), [Pappers](https://www.pappers.fr/mentions-legales).
+
+## Contrôles dans le code (retour d’un test B2B, déc. 2026)
+
+`lib/guards.js` — là où une consigne seule ne suffit pas, surtout avec un petit modèle local :
+- **Connu / supposé.** Les problèmes du client (`likely_problems`) sont des objets `{ problem, basis: known|assumed, source_ids, check }`. « known » exige une source citée valide (contrôlée dans `groundBrief`) et ne doit pas reprendre un argument de l’offre (recouvrement de mots avec avantages, mécanisme, problème générique) ; sinon « assumed », affiché « à vérifier en rendez-vous » avec la question qui le vérifie. Le SIMAC ne met dans la Situation que le connu.
+- **Jargon de l’offre.** Liste tirée automatiquement de la fiche (sigles, mots à majuscule interne ou chiffre) et des termes relevés par l’IA à l’analyse ; modifiable (`offer.jargon`, `offer.jargonEdited`). Les termes que le client emploie lui-même (notes, sources cochées) restent permis. Interdits dans l’ouverture et le message principal : consigne dans le prompt, puis contrôle ; si un terme reste, un seul appel de réécriture ciblé (`plain_words`), puis un avertissement visible.
+- **Objection prioritaire** (`objective.priority`, ou case « Prioritaire » dans le tableau) : mise en tête avec ses mots exacts, réponse en quatre temps (`steps.welcome|dig|answer|relaunch`), l’accueil doit reprendre ses mots. Si le contrôle échoue, un seul appel ciblé (`priority_objection`), puis un avertissement avec « Retravailler cette réponse ».
+- **Secteur réglementé déduit** affiché dans la carte Réglementation et corrigeable (`offer.regulationDomain` : un domaine, ou `none` pour une mauvaise déduction). Faux positifs connus retirés avant détection (« restauration écologique », « restauration du patrimoine »…).
+- **Sans clé Jina** : avertissement dès l’étape Offre et bloc « Coller une source à la main » dans les cartes Concurrents et Client.
+- **Ollama** : aide `OLLAMA_ORIGINS` dans Réglages (sur Mac avec l’application : `launchctl setenv`), case « Sans réflexion » (`noThink` → `reasoning_effort: "none"` et `think: false`, renvoyé sans si la version d’Ollama refuse).
 
 ## Langues et pays
 

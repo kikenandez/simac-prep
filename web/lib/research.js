@@ -1,6 +1,7 @@
 // Recherche publique : identité officielle, événements et pages professionnelles.
 // Aucun secret partagé ; les appels sont faits depuis le navigateur.
 import { CONFIG } from '../config.js';
+import { splitProblems } from './guards.js';
 import { localDay } from './dates.js';
 import { t, locale } from './i18n.js';
 import { country, words } from './countries.js';
@@ -91,18 +92,43 @@ export function mergeSources(list) {
 }
 
 const bands = { '00': '0', '01': '1–2', '02': '3–5', '03': '6–9', '11': '10–19', '12': '20–49', '21': '50–99', '22': '100–199', '31': '200–249', '32': '250–499', '41': '500–999', '42': '1 000–1 999', '51': '2 000–4 999', '52': '5 000–9 999', '53': '10 000 et plus' };
+// Catégories et tranches : une grande mutuelle connue par son sigle passe avant les petites structures homonymes.
+const CATEGORY_RANK = { GE: 3, ETI: 2, PME: 1 };
+const foldName = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Noms sous lesquels l'entreprise est connue : dénomination, sigle, nom commercial, enseignes. */
+function knownNames(c) {
+  const siege = c.siege || {};
+  return [c.nom_complet, c.nom_raison_sociale, c.sigle, siege.nom_commercial, ...(siege.liste_enseignes || []), ...(c.matching_etablissements || []).flatMap(e => [e.nom_commercial, ...(e.liste_enseignes || [])])].filter(Boolean);
+}
+/** Classement : nom d'usage exact (sigle, enseigne, dénomination) d'abord, puis taille de l'entreprise, puis entreprise active. */
+export function rankCompanies(results, raw) {
+  const q = foldName(raw);
+  const score = c => {
+    const names = knownNames(c).map(foldName);
+    const exact = names.some(n => n === q) ? 2 : names.some(n => n.split(' ').includes(q)) ? 1 : 0;
+    return [exact, CATEGORY_RANK[c.categorie_entreprise] || 0, Number(String(c.tranche_effectif_salarie || '').replace(/\D/g, '')) || 0, c.etat_administratif === 'A' ? 1 : 0];
+  };
+  return [...results].map((c, i) => ({ c, s: score(c), i })).sort((a, b) => {
+    for (let k = 0; k < a.s.length; k++) if (a.s[k] !== b.s[k]) return b.s[k] - a.s[k];
+    return a.i - b.i;
+  }).map(x => x.c);
+}
 export async function searchCompanies(query, location = '', options = {}) {
   const raw = String(query).trim();
   if (!raw) throw new Error(t('Indiquez un nom, un SIREN ou un SIRET.'));
-  const digits = raw.replace(/\s/g, '');
+  const digits = raw.replace(/[\s.\-]/g, '');
   if (/^\d+$/.test(digits) && ![9, 14].includes(digits.length)) throw new Error(t('Un SIREN comporte 9 chiffres ; un SIRET, 14.'));
-  const q = /^\d{9}(\d{5})?$/.test(digits) ? digits : `${raw} ${location}`.trim();
-  const data = await request(`https://recherche-entreprises.api.gouv.fr/search?${new URLSearchParams({ q, per_page: '5' })}`, { ...options, cached: true });
-  return (data.results || []).flatMap(c => {
+  const byNumber = /^\d{9}(\d{5})?$/.test(digits);
+  const ask = q => request(`https://recherche-entreprises.api.gouv.fr/search?${new URLSearchParams({ q, per_page: byNumber ? '5' : '20' })}`, { ...options, cached: true });
+  let data = await ask(byNumber ? digits : `${raw} ${location}`.trim());
+  // un nom d'usage (sigle, enseigne) suivi d'une commune trouve souvent zéro résultat : on réessaie sans la commune
+  if (!byNumber && location && !(data.results || []).length) data = await ask(raw);
+  const results = byNumber ? (data.results || []) : rankCompanies(data.results || [], raw).slice(0, 5);
+  return results.flatMap(c => {
     const establishments = [...(c.matching_etablissements || []), c.siege].filter(Boolean);
     const unique = [...new Map(establishments.map(e => [e.siret, e])).values()];
     return unique.filter(e => /^\d{14}$/.test(e.siret || '') && (digits.length !== 14 || !/^\d+$/.test(digits) || e.siret === digits)).slice(0, 5).map(e => ({
-      siren: c.siren, siret: e.siret, name: c.nom_complet || c.nom_raison_sociale,
+      siren: c.siren, siret: e.siret, name: c.nom_complet || c.nom_raison_sociale, sigle: c.sigle || '',
       address: e.adresse || '', city: e.libelle_commune || '', naf: e.activite_principale || c.activite_principale || '',
       status: e.etat_administratif || c.etat_administratif, companyStatus: c.etat_administratif,
       created: c.date_creation || '', employees: bands[c.tranche_effectif_salarie] || 'non renseigné', employeesYear: c.annee_tranche_effectif_salarie || '',
@@ -273,7 +299,7 @@ export function sanitizePositioning(result, chosen, sources) {
 function clean(t) { return String(t).replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); }
 
 // La liaison des citations est contrôlée dans l'application, pas laissée au modèle.
-export function groundBrief(result, sources, hasHistory = false) {
+export function groundBrief(result, sources, hasHistory = false, product = {}) {
   if (!result || typeof result !== 'object') throw new Error(t('Fiche IA invalide. Relancez la préparation.'));
   const objects = value => (Array.isArray(value) ? value : []).filter(v => v && typeof v === 'object');
   const strings = value => (Array.isArray(value) ? value : []).filter(v => typeof v === 'string').slice(0, 30);
@@ -287,5 +313,5 @@ export function groundBrief(result, sources, hasHistory = false) {
   });
   const signals = objects(result.signals).slice(0, 10).filter(s => refs(s).length).map(s => ({ ...s, source_ids: refs(s) }));
   const participants = objects(result.participants).slice(0, 3).map(p => ({ ...p, source_ids: refs(p), documented_role: refs(p).length ? p.documented_role : t('Rôle à confirmer') }));
-  return { ...result, facts, signals, participants, assumptions, questions_to_ask: strings(result.questions_to_ask), likely_problems: strings(result.likely_problems), competitive_context: strings(result.competitive_context), preparation: result.preparation && typeof result.preparation === 'object' ? { opening: String(result.preparation.opening || ''), email_subject: String(result.preparation.email_subject || ''), email_body: String(result.preparation.email_body || '') } : null };
+  return { ...result, facts, signals, participants, assumptions, questions_to_ask: strings(result.questions_to_ask), likely_problems: splitProblems(result.likely_problems, { validIds: ids, product }), competitive_context: strings(result.competitive_context), preparation: result.preparation && typeof result.preparation === 'object' ? { opening: String(result.preparation.opening || ''), email_subject: String(result.preparation.email_subject || ''), email_body: String(result.preparation.email_body || '') } : null };
 }
