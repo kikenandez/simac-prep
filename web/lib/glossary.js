@@ -62,7 +62,7 @@ export function fixTerms(text, lang) {
 
 // Champs codés (valeurs énumérées, clés de champ, ID, dates) : jamais modifiés.
 // Les codes de verdict contiennent « offre » (« travailler l’offre ») : ils restent intacts ici.
-const CODES = new Set(['verdict', 'outcome', 'avantage', 'type', 'owner', 'weight', 'field', 'next_field', 'missing', 'source_ids', 'id', 'due', 'date', 'score', 'url', 'website']);
+const CODES = new Set(['verdict', 'outcome', 'source', 'avantage', 'type', 'owner', 'weight', 'field', 'next_field', 'missing', 'source_ids', 'id', 'due', 'date', 'score', 'url', 'website']);
 
 /** Parcourt le JSON du modèle et corrige le texte libre, sans toucher aux codes. */
 export function fixOutput(value, lang, key = '') {
