@@ -3,6 +3,8 @@
 // browser (localStorage) and are sent only to the provider the user picked.
 import { t } from './i18n.js';
 import { fixOutput } from './glossary.js';
+import { localDay } from './dates.js';
+import { knownDates, dateContext, guardDates, meetingTextFrom } from './dateguard.js';
 
 export const PROVIDERS = {
   groq: {
@@ -176,10 +178,23 @@ export async function chat(messages, opts = {}) {
 
 /** Ask for JSON and parse it defensively (strips code fences, finds first {...}). */
 export async function chatJSON(messages, opts = {}) {
-  const raw = await chat(messages, { ...opts, json: true });
-  // Filet de sécurité : termes français connus recopiés dans une réponse en/es (LANG: du prompt système).
-  const lang = /\bLANG:(\w+)/.exec(messages?.[0]?.content || '')?.[1];
-  return fixOutput(parseJSON(raw), lang);
+  const sys = messages?.[0]?.role === 'system' ? messages[0].content : '';
+  const lang = /\bLANG:(\w+)/.exec(sys)?.[1] || 'fr';
+  const task = /\bTASK:(\w+)/.exec(sys)?.[1] || '';
+  // Dates : la date du jour et celle du rendez-vous entrent dans chaque appel (sinon le modèle prend
+  // l'année de son entraînement) ; les dates des données (messages hors système) sont les seules admises en sortie.
+  const today = opts.today || localDay();
+  const data = messages.filter((m) => m.role !== 'system').map((m) => m.content).join('\n');
+  const known = knownDates(data, today);
+  const ctx = dateContext({ today, meetingText: meetingTextFrom(data), known, lang });
+  const sent = sys && ctx ? [{ ...messages[0], content: `${sys}\n\n${ctx}` }, ...messages.slice(1)] : messages;
+  const raw = await chat(sent, { ...opts, json: true });
+  // Filets de sécurité, dans le code et non dans la seule consigne (un modèle, petit ou grand, peut l'ignorer) :
+  // termes français recopiés dans une réponse en/es, puis dates absentes des données ou à la mauvaise année.
+  const fixes = [];
+  const out = guardDates(fixOutput(parseJSON(raw), lang), known, lang, { allowDue: task === 'debrief_extract' }, '', fixes);
+  if (fixes.length) console.warn('SIMAC — dates corrigées :', fixes);
+  return out;
 }
 
 export function parseJSON(raw) {

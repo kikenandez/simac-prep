@@ -147,7 +147,7 @@ Rédige le déroulé de l'entretien / Write the meeting script. JSON:
  "idea":"1 phrase simple, claire, concise / 1 simple clear sentence",
  "mechanism":["3-5 étapes ; la dernière mentionne le prix et les conditions / 3-5 steps; last one states price and terms"],
  "advantages":["3-5 ; chacun commence par le bénéfice puis '(besoin : ...)' ; différence concurrentielle uniquement si prouvée sur les deux offres, sinon signaler le manque dans gaps ; S'IL Y A PLUSIEURS INTERLOCUTEURS, chaque avantage commence par 'Pour <prénom ou rôle> : ' et chaque personne en reçoit au moins un, bâti sur SES motivations fortes / 3-5; each starts with the benefit then '(need: ...)'; with several people, prefix each with 'For <name or role>: ' and give each person at least one"],
- "conclusion":"question de décision adressée à la personne qui DÉCIDE, avec un choix entre deux propositions + étape suivante datée / decision question addressed to the decision-maker, offering two options + dated next step",
+ "conclusion":"question de décision adressée à la personne qui DÉCIDE, avec un choix entre deux propositions + étape suivante : une date des données, sinon une question pour la FIXER avec lui (jamais une date inventée) / decision question addressed to the decision-maker, offering two options + next step: a date from the data, otherwise a question to SET it together (never an invented date)",
  "objections":[{"who":"prénom ou rôle de la personne qui l'émettra probablement ('' si une seule personne) / likely speaker ('' if one person)","objection":"...","response":"accueillir → question → réponse → relance / acknowledge → question → answer → move on"}],
  "mistakes_watch":["2-3 erreurs auxquelles CE rdv est exposé / 2-3 mistakes THIS meeting is exposed to"],
  "gaps":["ce que la fiche offre ne permet pas de dire ou de répondre dans ce rendez-vous — à travailler avant / what the offer sheet cannot support in this meeting — to work on before"]}
@@ -166,7 +166,7 @@ SIMAC PRÉPARÉ / PREPARED: ${JSON.stringify({ idea: simac.idea, conclusion: sim
 DÉBRIEF SAISI APRÈS LE RDV / POST-MEETING DEBRIEF:\n${JSON.stringify(debrief)}
 
 Rédige / Write:
-- un mail de suivi < 180 mots, centré sur les ACTIONS CONVENUES (debrief.actions : chacune avec responsable, date, livrable — la première est l'appel à l'action principal ; reprends-les toutes, dans l'ordre, avec leurs dates), qui se termine par une proposition datée (jamais « n'hésitez pas ») / a follow-up email < 180 words, centred on the agreed ACTIONS (each with owner, date, output; the first is the main call to action; list them all with dates), ending with a dated proposal (never "feel free").
+- un mail de suivi < 180 mots, centré sur les ACTIONS CONVENUES (debrief.actions : chacune avec responsable, date, livrable — la première est l'appel à l'action principal ; reprends-les toutes, dans l'ordre, avec leurs dates), qui se termine par une proposition datée — date prise dans les actions convenues, sinon une question pour fixer la date, jamais une date inventée (jamais « n'hésitez pas ») / a follow-up email < 180 words, centred on the agreed ACTIONS (each with owner, date, output; the first is the main call to action; list them all with dates), ending with a dated proposal — a date from the agreed actions, otherwise a question to set one, never an invented date (never "feel free").
 - 2-3 leçons pour le prochain rendez-vous / 2-3 lessons for the next meeting.
 JSON:
 {"email_subject":"...","email_body":"...","lessons":["..."],
@@ -339,7 +339,7 @@ Champs : outcome = résultat parmi exactement [Vente conclue | Essai / pilote ac
 objectionsHeard = objections entendues (une ligne par objection, avec les mots du client) ; decisionMaker = nom ou fonction du décideur ;
 actions = TOUTES les actions convenues, AU PLUS 3, dans l'ordre d'importance commerciale (la première est l'appel à l'action principal) : chacune { action (une phrase), owner = "me" si c'est le vendeur qui agit, "client" sinon, due = date YYYY-MM-DD déduite du texte (« lundi », « jeudi prochain », « avant vendredi »… par rapport à la date du jour) sinon "", output = livrable attendu } ;
 les engagements du client sont des actions à part entière (« elle revient vers nous avant… », « il valide le budget », « elle transmet à la direction ») : owner = "client" ; relis le débrief phrase par phrase et ne laisse de côté aucun engagement daté ;
-dates approximatives : « semaine du 3 novembre » → le lundi de cette semaine ; « avant la fin du mois » → le dernier jour du mois en cours ; « début janvier » → le premier jour ouvré ;
+dates approximatives : « la semaine du 3 » → le lundi de cette semaine ; « avant la fin du mois » → le dernier jour du mois en cours ; « début janvier » → le premier jour ouvré ;
 notes = faits nouveaux appris (budget, calendrier, personnes, préférences).
 Rien d'inventé : information absente → "" ou []. Si aucune action ni date n'a été convenue, actions = [] et notes doit le dire (« aucune suite datée »).
 JSON : {"fields":{"outcome":"","objectionsHeard":"","decisionMaker":"","actions":[{"action":"","owner":"me","due":"","output":""}],"notes":""},"missing":["clés vides importantes : actions, dates, decisionMaker…"]}${tail(lang)}` },

@@ -47,6 +47,6 @@ test('blockers come from a low maturity only, restricted to known fields', () =>
 test('debrief extraction counts the client commitments as actions and turns approximate dates into a day', () => {
   const user = debriefExtractMessages({ lang: 'fr', description: 'x', current: {}, today: '2026-10-09' }).at(-1).content;
   assert.match(user, /engagements du client[^\n]*owner = "client"/);
-  assert.match(user, /semaine du 3 novembre[^\n]*lundi de cette semaine/);
+  assert.match(user, /semaine du 3[^\n]*lundi de cette semaine/);
   assert.match(user, /avant la fin du mois[^\n]*dernier jour/);
 });
