@@ -2,7 +2,9 @@
 // Statique, sans serveur. L'IA est optionnelle et au choix (fournisseurs gratuits, ou mode démo).
 
 import { PROVIDERS, loadSettings, saveSettings, resolve, chatJSON, listModels } from './lib/llm.js';
-import { OFFER_KEY_ORDER, OFFER_ESSENTIAL, blockersFrom, essentialGaps } from './lib/offer.js';
+import { OFFER_KEY_ORDER, OFFER_ESSENTIAL, blockersFrom, essentialGaps, questionTodo } from './lib/offer.js';
+import { fieldKey, normalizeGaps } from './lib/fieldkeys.js';
+import { tagObjections, splitNotes } from './lib/provenance.js';
 import { clientBriefMessages, soncasMessages, simacMessages, followupMessages, offerExtractMessages, offerQuestionMessages, offerMaturityMessages, regulationProposalMessages, clientExtractMessages, clientQuestionMessages, debriefExtractMessages } from './lib/prompts.js';
 import { readUrl, searchWeb, notesSource, mergeSources, activeSources, groundBrief, sourceId, upsertSources, competitorQuery, sanitizeComparison } from './lib/research.js';
 import { SONCAS, DEFAULT_SCORES, clampScores, top3, label, packScores, unpackScores, WEIGHTS, blankMine, normMine, lines, mergeScores, withMine, userInput, packMine, unpackMine } from './lib/soncas.js';
@@ -32,7 +34,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 function blank() {
   return {
     id: newId(), date: localDay(), step: 'offer',
-    product: { name: '', oneLiner: '', targets: '', problem: '', who: '', nextStep: '', mechanism: '', advantages: '', proofs: '', price: '', floor: '', delays: '', objections: '', regulation: '', constraints: '' },
+    product: { name: '', oneLiner: '', targets: '', problem: '', who: '', nextStep: '', mechanism: '', advantages: '', proofs: '', price: '', floor: '', delays: '', objections: '', objectionsElsewhere: '', regulation: '', constraints: '' },
     offer: { description: '', website: '', linkedin: '', instagram: '', profileText: '', sources: [], chat: [], pendingField: '', maturity: null, maturityRaw: null, regulationSearch: null, regulationAnswers: {}, blockers: [], reworked: [] },
     market: marketDefaults(), research: researchDefaults(),
     client: { preparationMode: 'meeting', location: '', company: '', sector: '', website: '', contacts: [blankContact('decide')], linkedinUrl: '', notes: '', decisionProcess: '', meetingFormat: '' },
@@ -291,6 +293,7 @@ renderers.offer = () => {
       ${field('product.advantages', t('Avantages'), { hint: t('≥ 3, tangibles et intangibles'), type: 'textarea' })}
       ${field('product.proofs', t('Preuves'), { hint: t('chiffres, références, témoignages'), type: 'textarea' })}
       ${field('product.objections', t('Objections attendues'), { hint: t('5 à 10'), type: 'textarea' })}
+      ${field('product.objectionsElsewhere', t('Objections entendues chez d’autres prospects'), { hint: t('possibles chez ce client, jamais présentées comme dites par lui'), type: 'textarea' })}
       ${field('product.price', t('Prix'), { hint: t('et unité qui parle au client') })}
       ${field('product.floor', t('Plancher'), { hint: t('limite basse, gratuités max') })}
       ${field('product.delays', t('Délais et conditions'))}
@@ -365,6 +368,7 @@ renderers.offer = () => {
   $('#offer-maturity').onclick = (e) => busy(e.target, async () => {
     if (!S.product.oneLiner && !S.product.name) return toast(t('Remplissez au moins le nom et la phrase.'));
     const r = await chatJSON(offerMaturityMessages({ lang: LANG, current: S.product, country: geoName() }));
+    r.gaps = normalizeGaps(r.gaps, OFFER_KEY_ORDER); // « preuves », « prix » → proofs, price : chaque manque devient une question
     O.maturityRaw = r;
     O.maturity = withRegulation(r);
     O.blockers = blockersFrom(O.maturity); // survivent aux réponses suivantes : seule une nouvelle maturité les lève
@@ -460,7 +464,12 @@ function renderGuidedChat({ el, state, target, build, step, onFilled, onAnswer }
     const r = await chatJSON(build({ lang: LANG, current: target, transcript: transcript(), lastField, lastAnswer, skipped: state.skipped, asked: state.chat.filter((m) => m.field).map((m) => m.field), blockers: state.blockers || [] }));
     if (lastField && r.field_value) { target[lastField] = r.field_value; onFilled?.(lastField); }
     if (r.done || !r.question) finish(t('La fiche est complète sur l’essentiel.'));
-    else { state.pendingField = r.next_field || ''; state.chat.push({ role: 'ai', text: r.question, field: r.next_field }); }
+    else {
+      // clé exacte exigée : un libellé (« preuves ») ou une clé inconnue rangerait la réponse dans un champ fantôme
+      const asked = state.chat.filter((m) => m.field).map((m) => m.field);
+      const nf = fieldKey(r.next_field, Object.keys(target)) || (step === 'offer' ? questionTodo({ current: target, asked, skipped: state.skipped, blockers: state.blockers || [] })[0] || '' : '');
+      state.pendingField = nf; state.chat.push({ role: 'ai', text: r.question, field: nf });
+    }
     persist(); markDone();
     if (S.step === step) { renderers[step](); el.closest('.card')?.scrollIntoView({ block: 'center' }); }
   });
@@ -923,9 +932,22 @@ renderers.simac = () => {
       return { name: contactLabel(c, i), role: c.role, weight: c.weight, scores: P.scores, top3: t3.map(label), arguments: Object.fromEntries(t3.map((k) => [label(k), args(k)])), ...(Object.keys(observations).length ? { observations } : {}) }; });
     const persona = { people, main_message: S.persona.main_message, tensions: S.persona.tensions || [] };
     const simac = await chatJSON(simacMessages({ lang: LANG, product: S.product, client: clientView(), brief: S.brief, persona, objective: S.objective, market: S.market.comparison ? { comparison: S.market.comparison, sources: mergeSources(S.market.sources) } : null }));
+    simac.objections = tagObjections(simac.objections, objectionSources()); // provenance vérifiée sur les textes saisis
     S.simac = simac; persist(); markDone(); if (S.step === 'simac') renderSimac();
   });
 };
+// Provenance des objections : ce que l'on sait de CE client, ce qui a été entendu ailleurs, la fiche offre.
+const ORIGIN = () => ({ client: t('dite par ce client'), elsewhere: t('entendue chez d’autres prospects — possible ici'), offer: t('attendue (fiche offre)'), guess: t('hypothèse à vérifier') });
+const originLabel = (src) => ORIGIN()[src] || '';
+const originTag = (o) => (o?.source && ORIGIN()[o.source] ? ` <small class="note origin origin-${o.source}" data-origin="${o.source}">· ${esc(originLabel(o.source))}</small>` : '');
+function objectionSources() {
+  const notes = splitNotes([S.client.notes, S.clientChat?.description]);
+  return {
+    clientTexts: [...notes.client, S.client.decisionProcess, S.client.meetingFormat],
+    elsewhereTexts: [S.product.objectionsElsewhere, ...notes.elsewhere],
+    offerTexts: [S.product.objections],
+  };
+}
 function renderSimac() {
   const el = $('#simac-out'); const M = S.simac;
   if (!M) { el.innerHTML = `<p class="note">${t('Aucun déroulé pour l’instant. Sans IA, vous pouvez créer un canevas vide.')}</p><button class="btn ghost small" id="blank-simac">${t('Canevas vide')}</button>`;
@@ -944,7 +966,7 @@ function renderSimac() {
     <div class="card">
       <h2>${t('Objections probables')}</h2>
       <table><thead><tr>${contacts().length > 1 ? `<th style="width:14%">${t('Qui')}</th>` : ''}<th style="width:33%">${t('Objection')}</th><th>${t('Accueillir → creuser → répondre → relancer')}</th></tr></thead>
-      <tbody>${(M.objections || []).map((o) => `<tr>${contacts().length > 1 ? `<td><small>${esc(o.who || '')}</small></td>` : ''}<td>${esc(o.objection)}</td><td>${esc(o.response)}</td></tr>`).join('') || `<tr><td colspan="${contacts().length > 1 ? 3 : 2}" class="note">—</td></tr>`}</tbody></table>
+      <tbody>${(M.objections || []).map((o) => `<tr>${contacts().length > 1 ? `<td><small>${esc(o.who || '')}</small></td>` : ''}<td>${esc(o.objection)}${originTag(o)}</td><td>${esc(o.response)}</td></tr>`).join('') || `<tr><td colspan="${contacts().length > 1 ? 3 : 2}" class="note">—</td></tr>`}</tbody></table>
       ${(M.mistakes_watch || []).length ? `<h3>${t('Erreurs à surveiller dans ce RDV')}</h3><ul class="plain">${M.mistakes_watch.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
     </div>
     ${(M.gaps || []).length ? `<div class="card"><h3>${t('Ce que la fiche offre ne permet pas de dire')}</h3><ul class="plain">${M.gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul><p class="note">${t('Rien n’a été inventé pour combler ces points : complétez l’offre (étape 1) et relancez.')}</p></div>` : ''}
@@ -966,7 +988,7 @@ function simacText() {
   return [`${t('RDV')} ${S.client.company} — ${contacts().map((c, i) => `${contactLabel(c, i)} (${c.role || WEIGHTS[c.weight] || ''})`).join(', ')} — ${S.date}`, t('Objectif : {primary} (repli : {fallback})', { primary: S.objective.primary, fallback: S.objective.fallback }),
     t('Message principal : {message}', { message: S.persona.main_message }), ...((S.persona.tensions || []).length ? [t('Tensions : {list}', { list: S.persona.tensions.join(' / ') })] : []), '', `${t('OUVERTURE')}\n${M.opening || ''}`, `${t('SITUATION')}\n${M.situation || ''}`, `${t('IDÉE')}\n${M.idea || ''}`,
     `${t('MÉCANISME')}\n${(M.mechanism || []).map((x, i) => `${i + 1}. ${x}`).join('\n')}`, `${t('AVANTAGES')}\n${(M.advantages || []).map((x) => `- ${x}`).join('\n')}`,
-    `${t('CONCLUSION')}\n${M.conclusion || ''}`, '', t('OBJECTIONS'), ...(M.objections || []).map((o) => `- ${o.who ? `[${o.who}] ` : ''}${o.objection}\n  → ${o.response}`)].join('\n');
+    `${t('CONCLUSION')}\n${M.conclusion || ''}`, '', t('OBJECTIONS'), ...(M.objections || []).map((o) => `- ${o.who ? `[${o.who}] ` : ''}${o.objection}${o.source ? ` (${originLabel(o.source)})` : ''}\n  → ${o.response}`)].join('\n');
 }
 
 // ----------------------------------------------------------------------------- 5. SUIVI
@@ -1451,7 +1473,7 @@ const printViews = {
       ${P.row(t('Mécanisme — prix en dernier'), (M.mechanism || []).map((x, i) => `${i + 1}. ${x}`).join('\n'))}
       ${P.row(t('Avantages — chacun reformule un besoin'), (M.advantages || []).map((x) => `– ${x}`).join('\n'))}
       ${P.row(t('Conclusion — question, deux options, étape suivante'), M.conclusion)}
-      ${(M.objections || []).length ? `<h2>${t('Objections probables')}</h2><table class="ptable"><thead><tr>${multi ? `<th>${t('Qui')}</th>` : ''}<th>${t('Objection')}</th><th>${t('Accueillir → creuser → répondre → relancer')}</th></tr></thead><tbody>${M.objections.map((o) => `<tr>${multi ? `<td>${esc(o.who || '')}</td>` : ''}<td>${esc(o.objection)}</td><td>${esc(o.response)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${(M.objections || []).length ? `<h2>${t('Objections probables')}</h2><table class="ptable"><thead><tr>${multi ? `<th>${t('Qui')}</th>` : ''}<th>${t('Objection')}</th><th>${t('Accueillir → creuser → répondre → relancer')}</th></tr></thead><tbody>${M.objections.map((o) => `<tr>${multi ? `<td>${esc(o.who || '')}</td>` : ''}<td>${esc(o.objection)}${originTag(o)}</td><td>${esc(o.response)}</td></tr>`).join('')}</tbody></table>` : ''}
       ${(M.mistakes_watch || []).length ? `<h3>${t('Erreurs à surveiller')}</h3>${P.ul(M.mistakes_watch)}` : ''}
       <p class="note">${t('Avant d’entrer, connaissez votre plancher et listez les leviers qui ne sont pas des remises. Ne repartez jamais sans une date et le nom du décideur.')}</p>`;
   },
@@ -1479,7 +1501,7 @@ function printSheet() {
       <div><div class="pbox"><b>${t('Message principal')}</b><br>${P.text(S.persona.main_message)}</div>${P.row(t('Ouverture (20 premières secondes)'), M.opening)}</div>
     </div>
     <div class="pgrid"><div><b>${t('Questions de découverte')}</b>${P.ul((b.questions_to_ask || []).slice(0, 8))}</div><div><b>${t('Avantages — chacun reformule un besoin')}</b>${P.ul(M.advantages)}</div></div>
-    ${objections.length ? `<table class="ptable"><thead><tr><th>${t('Objection')}</th><th>${t('Accueillir → creuser → répondre → relancer')}</th></tr></thead><tbody>${objections.map((o) => `<tr><td>${o.who ? `<i>${esc(o.who)}</i> ` : ''}${esc(o.objection)}</td><td>${esc(o.response)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${objections.length ? `<table class="ptable"><thead><tr><th>${t('Objection')}</th><th>${t('Accueillir → creuser → répondre → relancer')}</th></tr></thead><tbody>${objections.map((o) => `<tr><td>${o.who ? `<i>${esc(o.who)}</i> ` : ''}${esc(o.objection)}${originTag(o)}</td><td>${esc(o.response)}</td></tr>`).join('')}</tbody></table>` : ''}
     ${P.row(t('Conclusion — question, deux options, étape suivante'), M.conclusion)}
     <p class="note">${t('Ne repartez jamais sans une date et le nom du décideur.')} ${t('Action convenue : ____________________ · Qui : ________ · Quand : ________')}</p>`;
 }

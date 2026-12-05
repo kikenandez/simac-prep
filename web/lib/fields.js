@@ -2,8 +2,9 @@
 // Le modèle renvoie des clés (« decisionProcess », « mechanism / advantages — … », « notes: … ») :
 // rien de ce qui s'affiche ne doit montrer une clé brute.
 import { t } from './i18n.js';
+import { fieldKeys } from './fieldkeys.js';
 
-export const offerLabels = () => ({ name: t('Produit / service'), oneLiner: t('En une phrase'), targets: t('Cibles'), problem: t('Problème de chaque cible'), who: t('Qui parle'), nextStep: t('Étape suivante voulue'), mechanism: t('Mécanisme'), advantages: t('Avantages'), proofs: t('Preuves'), price: t('Prix'), floor: t('Plancher'), delays: t('Délais et conditions'), objections: t('Objections attendues'), regulation: t('Réglementation'), constraints: t('Contraintes') });
+export const offerLabels = () => ({ name: t('Produit / service'), oneLiner: t('En une phrase'), targets: t('Cibles'), problem: t('Problème de chaque cible'), who: t('Qui parle'), nextStep: t('Étape suivante voulue'), mechanism: t('Mécanisme'), advantages: t('Avantages'), proofs: t('Preuves'), price: t('Prix'), floor: t('Plancher'), delays: t('Délais et conditions'), objections: t('Objections attendues'), objectionsElsewhere: t('Objections entendues chez d’autres prospects'), regulation: t('Réglementation'), constraints: t('Contraintes') });
 export const clientLabels = () => ({ company: t('Entreprise / établissement'), sector: t('Secteur'), website: t('Site web'), location: t('Commune / pays'), contacts: t('Interlocuteurs'), meetingFormat: t('Format du rendez-vous'), decisionProcess: t('Processus de décision'), notes: t('Notes collées') });
 export const debriefLabels = () => ({ outcome: t('Résultat'), objectionsHeard: t('Objections entendues'), decisionMaker: t('Décideur (nom)'), actions: t('Actions convenues'), dates: t('Dates'), notes: t('Notes / faits nouveaux') });
 
@@ -26,6 +27,13 @@ export function labelField(item, labels) {
   if (head) {
     const parts = head[1].split(SEP);
     if (parts.every((p) => p in labels)) out = parts.map((p) => labels[p]).join(' / ') + (head[2] || '');
+  }
+  // 1 bis) libellé ou synonyme FR/EN/ES au lieu de la clé (« preuves », « Precio : … ») → libellé de l'interface
+  if (out === s) {
+    const rest = /\s*(?::|—|–|\(|\s-\s|=)[\s\S]*$/.exec(s);
+    const lead = rest ? s.slice(0, rest.index) : s;
+    const ks = fieldKeys(lead, keys, { loose: false });
+    if (ks.length) return ks.map((k) => labels[k]).join(' / ') + (rest ? rest[0] : '');
   }
   // 2) ailleurs dans le texte : une clé suivie de « : », ou une clé en camelCase (jamais un mot courant).
   const any = new RegExp(`(?<![A-Za-z])(${keys.map(esc).join('|')})(?![A-Za-z])(?=\\s*:)|(?<![A-Za-z])(${keys.filter((k) => /[a-z][A-Z]/.test(k)).map(esc).join('|') || '(?!)'})(?![A-Za-z])`, 'g');

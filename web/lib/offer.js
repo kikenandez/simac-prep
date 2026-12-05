@@ -1,3 +1,5 @@
+import { fieldKeys } from './fieldkeys.js';
+
 // Fiche offre : ordre d'importance pour vendre, manques essentiels et champs à demander — logique pure, sans DOM.
 
 // Ordre d'importance pour vendre (le même que les questions guidées) ; les OFFER_ESSENTIAL premiers sont « essentiels ».
@@ -10,7 +12,8 @@ const inOrder = (set) => OFFER_KEY_ORDER.filter((k) => set.has(k));
 /** Champs que la dernière maturité juge bloquants (seulement si l'offre n'est pas prête à vendre, score ≤ 3). */
 export function blockersFrom(maturity) {
   if (!maturity || Number(maturity.score) > 3) return [];
-  return inOrder(new Set((maturity.gaps || []).map((g) => g.field)));
+  // le modèle écrit parfois « preuves », « prix » ou « Preuves : … » : ramené aux clés, sinon la question n'est jamais posée
+  return inOrder(new Set((maturity.gaps || []).flatMap((g) => fieldKeys(g?.field, OFFER_KEY_ORDER))));
 }
 
 /** Manques pour vendre : essentiels vides + champs jugés bloquants par la maturité, sauf ceux retravaillés depuis (reworked). */
